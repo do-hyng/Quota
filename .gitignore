@@ -1,0 +1,31 @@
+# Local account and widget state
+*.json
+*.jsonl
+*.lock
+*.request
+*.tmp
+*.log
+.env*
+*.pem
+*.key
+*.lnk
+*.db
+*.sqlite*
+.codex/
+.claude/
+.gemini/
+
+# Python and distribution files
+__pycache__/
+*.py[cod]
+*.spec
+.venv/
+build/
+dist/
+*.zip
+*.exe
+*.pdb
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
