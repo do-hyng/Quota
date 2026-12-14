@@ -16,7 +16,7 @@ from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
 
-from usage_sources import BASE, POLL_SECONDS, Usage, WindowQuota, fetch_all
+from usage_sources import BASE, POLL_SECONDS, Usage, WindowQuota, fetch_all, gemini_credential_version
 from claude_auth import credential_version
 
 TITLE = 'Quota — 짚 · 클 · 젬'
@@ -220,6 +220,8 @@ class Widget(QWidget):
         self.next_allowed = {key: 0.0 for key in self.results}
         self.failures = {key: 0 for key in self.results}
         self.claude_auth_stamp = credential_version()
+        self.gemini_auth_stamp = gemini_credential_version()
+        self.next_gemini_check = time.monotonic() + 10
         self.workers = []
         self.focus_stamp, self.close_stamp = stamp(FOCUS), stamp(CLOSE)
         self.hover = None
@@ -283,18 +285,21 @@ class Widget(QWidget):
                 self.next_refresh[key] = bounded(value.get('next_refresh'), checked + POLL_SECONDS, 0, float('inf'))
                 self.failures[key] = int(bounded(value.get('failures'), 0, 0, 10))
                 version = value.get('credential_version', 0)
-                if key == 'claude' and version and version != self.claude_auth_stamp:
+                if ((key == 'claude' and version and version != self.claude_auth_stamp) or
+                        (key == 'gemini' and (version != self.gemini_auth_stamp or (not version and checked)))):
                     self.last_attempt[key] = self.next_allowed[key] = self.next_refresh[key] = 0
+                    self.failures[key] = 0
                     self.results[key] = Usage(key, error='로그인 갱신 · 조회 대기')
             except (KeyError, TypeError, ValueError):
                 continue
 
     def save_cache(self):
+        versions = {'claude': self.claude_auth_stamp, 'gemini': self.gemini_auth_stamp or 0}
         save_local(CACHE, {key: {'windows': {p: vars(q) for p, q in item.windows.items()},
                                 'checked_at': item.checked_at, 'error': item.error,
                                 'last_attempt': self.last_attempt[key], 'next_allowed': self.next_allowed[key],
                                 'next_refresh': self.next_refresh[key], 'failures': self.failures[key],
-                                'credential_version': self.claude_auth_stamp if key == 'claude' else 0}
+                                'credential_version': versions.get(key, 0)}
                            for key, item in self.results.items() if item.checked_at or item.error})
 
     @staticmethod
@@ -594,6 +599,11 @@ class Widget(QWidget):
             key = result.provider
             if key == 'claude' and result.credential_version:
                 self.claude_auth_stamp = result.credential_version
+            if key == 'gemini':
+                # A CLI refresh may update the login itself.
+                if result.credential_version:
+                    self.gemini_auth_stamp = result.credential_version
+                self.next_gemini_check = 0
             if result.error:
                 previous = self.results[key]
                 previous.error = result.error + (' · 이전 값' if previous.checked_at else '')
@@ -615,6 +625,15 @@ class Widget(QWidget):
             self.failures['claude'] = 0
             self.results['claude'] = Usage('claude', error='로그인 갱신 · 조회 대기')
             changed = True
+        if 'gemini' not in self.pending and time.monotonic() >= self.next_gemini_check:
+            self.next_gemini_check = time.monotonic() + 10
+            current = gemini_credential_version()
+            if current is not None and current != self.gemini_auth_stamp:
+                self.gemini_auth_stamp = current
+                self.last_attempt['gemini'] = self.next_allowed['gemini'] = self.next_refresh['gemini'] = 0
+                self.failures['gemini'] = 0
+                self.results['gemini'] = Usage('gemini', error='로그인 변경 · 조회 대기')
+                changed = True
         if changed:
             self.save_cache()
         if stamp(CLOSE) != self.close_stamp:

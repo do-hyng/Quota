@@ -50,6 +50,7 @@ class RefreshSchedulingTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
+        self.gemini = self.enterContext(patch.object(module, 'gemini_credential_version', return_value=111))
         self.temp = tempfile.TemporaryDirectory()
         base = Path(self.temp.name)
         self.patches = [patch.object(module, 'SETTINGS', base / 'settings.json'),
@@ -76,6 +77,69 @@ class RefreshSchedulingTests(unittest.TestCase):
         self.assertEqual(set(self.requested()), {'codex', 'gemini'})
         self.widget.refresh()
         self.assertEqual(self.thread.call_count, 1)
+
+    def test_google_account_switch_clears_previous_values_and_retries_only_gemini(self):
+        for key in self.widget.results:
+            self.widget.next_allowed[key] = 1800003600
+        self.widget.results['gemini'].checked_at = 1799999900
+        self.widget.results['gemini'].windows['5h'] = module.WindowQuota(30)
+        self.widget.next_gemini_check = 0
+        self.gemini.return_value = 222
+        self.widget.tick()
+        self.assertEqual(self.requested(), ('gemini',))
+        self.assertFalse(self.widget.results['gemini'].windows)
+        self.assertEqual(self.widget.next_allowed['claude'], 1800003600)
+
+    def test_old_google_quota_discarded_on_restart(self):
+        self.widget.results['gemini'].checked_at = 1799999900
+        self.widget.next_allowed['gemini'] = 1800003600
+        self.widget.save_cache()
+        self.gemini.return_value = 222
+        restored = module.Widget(start_timers=False)
+        try:
+            self.assertEqual(restored.results['gemini'].checked_at, 0)
+            self.assertEqual(restored.next_allowed['gemini'], 0)
+        finally:
+            restored.close()
+
+    def test_own_google_renewal_does_not_repeat(self):
+        for key in self.widget.results:
+            self.widget.next_refresh[key] = 1800000300
+        self.gemini.return_value = 222
+        self.widget.events.put(module.Usage('gemini', checked_at=1800000000, credential_version=222))
+        self.widget.tick()
+        self.thread.assert_not_called()
+        self.assertEqual(self.widget.gemini_auth_stamp, 222)
+
+    def test_account_change_during_google_query_drops_outgoing_result(self):
+        for key in self.widget.results:
+            self.widget.next_refresh[key] = 1800000300
+        self.widget.pending.add('gemini')
+        self.gemini.return_value = 222
+        self.widget.events.put(module.Usage('gemini', {'5h': module.WindowQuota(42)}, 1800000000))
+        self.widget.tick()
+        self.assertEqual(self.requested(), ('gemini',))
+        self.assertFalse(self.widget.results['gemini'].windows)
+        self.assertEqual(module.read_local(module.CACHE)['gemini']['windows'], {})
+
+    def test_transient_google_read_error_does_not_clear_cooldown(self):
+        for key in self.widget.results:
+            self.widget.next_allowed[key] = 1800003600
+        self.widget.next_gemini_check = 0
+        self.gemini.return_value = None
+        self.widget.tick()
+        self.thread.assert_not_called()
+        self.assertEqual(self.widget.gemini_auth_stamp, 111)
+        self.assertEqual(self.widget.next_allowed['gemini'], 1800003600)
+
+    def test_v100_unversioned_google_cache_is_not_trusted_after_upgrade(self):
+        module.save_local(module.CACHE, {'gemini': {
+            'credential_version': 0, 'checked_at': 1799999990, 'next_allowed': 1800003600,
+            'windows': {'weekly': {'remaining': 42}}, 'error': 'previous account', 'failures': 9}})
+        self.widget.load_cache()
+        self.assertFalse(self.widget.results['gemini'].windows)
+        self.assertEqual(self.widget.next_allowed['gemini'], 0)
+        self.assertEqual(self.widget.failures['gemini'], 0)
 
     def test_manual_refresh_still_respects_thirty_seconds(self):
         for key in self.widget.results:
