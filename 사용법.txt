@@ -8,6 +8,8 @@ Codex, Claude Code, Antigravity의 5시간·주간 잔여 한도를 한눈에 �
    Quota-Windows-x64.zip을 우클릭하고 ‘모두 압축 풀기’를 선택하세요.
    Quota 폴더 안의 Quota.exe를 더블클릭하세요. Python은 필요 없습니다.
    _internal 폴더는 실행 파일 옆에 두세요. 바탕화면에는 바로가기를 만들어 쓰세요.
+   이전 버전은 먼저 종료하세요. 새 폴더에 압축을 풀어 실행해도 기존 설정이 유지됩니다.
+   바로가기를 쓰고 있다면 새 폴더의 Quota.exe에 연결하세요.
 
 2. 로그인하기
 
@@ -29,6 +31,8 @@ Codex, Claude Code, Antigravity의 5시간·주간 잔여 한도를 한눈에 �
    https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli
    agy login
    Google 계정으로 로그인하세요. agy usage 명령으로 한도를 확인할 수 있습니다.
+   계정을 바꾸면 Quota가 10초 간격으로 로그인 변경을 확인하고 젬만 다시 조회합니다.
+   새 계정의 한도가 안 보이면 agy login --status로 로그인한 계정을 확인하세요.
 
    Quota로 돌아와 오른쪽 ↻ 버튼을 누르세요. 방금 조회했다면 30초 뒤에 시도하세요.
    일반 채팅 앱이나 웹사이트에만 로그인한 상태에서는 연결되지 않을 수 있습니다.
@@ -51,7 +55,8 @@ Codex, Claude Code, Antigravity의 5시간·주간 잔여 한도를 한눈에 �
 
 Quota는 비공식 도구입니다. 각 서비스의 기존 로그인 정보로 해당 서비스에 직접
 한도를 요청합니다. 대화 메시지를 보내지 않습니다. Claude Code 인증 갱신 시
-기존 로그인 파일을 업데이트하며 Antigravity는 agy에 갱신을 맡깁니다.
+기존 로그인 파일을 업데이트합니다. 젬은 인증 갱신이 필요하거나 Google이 프로젝트
+정보를 제공하지 않을 때 agy usage 명령으로 한도를 확인합니다.
 설정과 마지막 한도는 %LOCALAPPDATA%\Quota에 저장됩니다.
 삭제하려면 위젯을 닫고 압축을 푼 폴더를 지우세요. 설정도 지우려면 위 경로의 Quota 폴더를 지우세요.
 

@@ -55,6 +55,7 @@ def generate():
         widget.SETTINGS = Path(tmp) / 'settings.json'
         widget.CACHE = Path(tmp) / 'cache.json'
         widget.credential_version = lambda: 0
+        widget.gemini_credential_version = lambda: 0
         view = widget.Widget(start_timers=False)
         view.apply_size(160)
         for key, numbers in [('codex', (82, 68)), ('claude', (65, 91)), ('gemini', (94, 53))]:
