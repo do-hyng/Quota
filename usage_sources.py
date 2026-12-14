@@ -215,18 +215,39 @@ def parse_antigravity(data: dict, now: float | None = None) -> Usage:
     return result
 
 
-def gemini_login() -> tuple[str, float]:
-    # Re-read the current Windows login on each poll, including after agy renews it.
+def gemini_record():
+    """Read Antigravity's current Windows login, including pre-unified installs."""
     try:
         import pywintypes
         import win32cred
     except ImportError:
         raise UsageError('Windows 자격 증명 모듈 확인 필요', POLL_SECONDS) from None
+    for target in ('gemini:antigravity-unified', 'gemini:antigravity'):
+        try:
+            return win32cred.CredRead(target, win32cred.CRED_TYPE_GENERIC, 0)
+        except pywintypes.error as error:
+            if error.winerror != 1168:  # ERROR_NOT_FOUND
+                raise UsageError('Antigravity 로그인 읽기 실패', POLL_SECONDS) from None
+    return None
+
+
+def gemini_credential_version() -> int | None:
+    # Cache the write time only. A temporary read error is not a logout.
     try:
-        record = win32cred.CredRead('gemini:antigravity', win32cred.CRED_TYPE_GENERIC, 0)
+        record = gemini_record()
+        return int(record['LastWritten'].timestamp() * 1_000_000) if record else 0
+    except (UsageError, KeyError, AttributeError, OSError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def gemini_login() -> tuple[str, float]:
+    record = gemini_record()
+    if not record:
+        raise UsageError('Antigravity 로그인 확인', POLL_SECONDS)
+    try:
         token = json.loads(record['CredentialBlob'])['token']
         access, expiry = token.get('access_token'), timestamp(token.get('expiry'))
-    except (pywintypes.error, ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise UsageError('Antigravity 로그인 확인', POLL_SECONDS) from None
     if not isinstance(access, str) or not access or not expiry:
         raise UsageError('Antigravity 로그인 확인', POLL_SECONDS)
@@ -241,7 +262,8 @@ def fetch_gemini_summary(access: str) -> Usage:
     if isinstance(project, dict):
         project = project.get('id')
     if not isinstance(project, str) or not project:
-        raise UsageError('Gemini 구독 프로젝트 확인 필요')
+        # Some signed-in accounts have quota but no Code Assist project.
+        return fetch_gemini_cli()
     data = request_json(GEMINI_API + ':retrieveUserQuotaSummary', headers, {'project': project})
     return parse_antigravity(data)
 
@@ -255,10 +277,12 @@ def fetch_antigravity() -> Usage:
             if error.status != 401:
                 raise
     # Only agy manages renewal. Its usage reply also supplies this poll's quotas.
-    return renew_gemini_and_fetch()
+    result = fetch_gemini_cli()
+    result.credential_version = gemini_credential_version() or 0
+    return result
 
 
-def renew_gemini_and_fetch() -> Usage:
+def fetch_gemini_cli() -> Usage:
     executable = LOCAL / 'agy/bin/agy.exe'
     if not executable.is_file():
         raise UsageError('Antigravity CLI 설치 필요')

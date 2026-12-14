@@ -101,6 +101,7 @@ class GeminiRefreshTests(unittest.TestCase):
         self.run.assert_not_called()
 
     def test_renew_once_then_read_new_login_on_next_poll(self):
+        self.enterContext(patch.object(source, 'gemini_credential_version', return_value=200))
         self.login.side_effect = [self.record('old', 1060), self.record('new', 4600)]
         self.request.side_effect = [self.project, self.summary]
         self.assertEqual(source.fetch_antigravity().windows['5h'].remaining, 75)
@@ -114,6 +115,39 @@ class GeminiRefreshTests(unittest.TestCase):
         self.request.side_effect = [self.project, UsageError('expired', status=401)]
         self.assertEqual(source.fetch_antigravity().windows['weekly'].remaining, 25)
         self.run.assert_called_once()
+
+    def test_unified_login_without_project_gets_quota_from_hidden_cli(self):
+        self.request.return_value = {'allowedTiers': []}
+        self.assertEqual(source.fetch_antigravity().windows['weekly'].remaining, 25)
+        self.assertEqual(self.login.call_args_list[0].args[0], 'gemini:antigravity-unified')
+        self.run.assert_called_once()
+        self.assertEqual(self.run.call_args.args[0][1:], ['usage', '--json'])
+        self.request.assert_called_once()
+
+    def test_legacy_login_still_works_if_unified_is_missing(self):
+        import pywintypes
+        self.login.side_effect = [pywintypes.error(1168, 'CredRead', 'missing'), self.record('old', 3600)]
+        self.request.side_effect = [self.project, self.summary]
+        self.assertEqual(source.fetch_antigravity().windows['5h'].remaining, 60)
+        self.assertEqual(self.login.call_args.args[0], 'gemini:antigravity')
+        self.run.assert_not_called()
+
+    def test_no_login_does_not_launch_cli(self):
+        import pywintypes
+        self.login.side_effect = pywintypes.error(1168, 'CredRead', 'missing')
+        self.assertEqual(source.gemini_credential_version(), 0)
+        self.assertTrue(source.fetch('gemini').error)
+        self.run.assert_not_called()
+        self.request.assert_not_called()
+
+    def test_unified_access_failure_never_uses_a_different_login(self):
+        import pywintypes
+        self.login.side_effect = pywintypes.error(5, 'CredRead', 'denied')
+        self.assertTrue(source.fetch('gemini').error)
+        self.login.assert_called_once()
+        self.assertIsNone(source.gemini_credential_version())
+        self.run.assert_not_called()
+        self.request.assert_not_called()
 
     @unittest.skipUnless(os.name == 'nt', 'Windows background CLI')
     def test_renewal_disables_updater_only_in_hidden_child(self):

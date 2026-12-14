@@ -10,6 +10,7 @@ import qt_widget as module
 
 
 def verify():
+    module.gemini_credential_version = lambda: 0
     app = QApplication.instance() or QApplication([])
     temporary = tempfile.TemporaryDirectory(prefix='quota-qt-check-')
     module.SETTINGS = Path(temporary.name) / 'settings.json'
