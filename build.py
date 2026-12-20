@@ -30,7 +30,7 @@ def build():
             str(ROOT / 'widget.pyw'),
         ], check=True, cwd=ROOT)
         folder = stage / 'Quota'
-        shutil.copy2(ROOT / '사용법.txt', folder)
+        shutil.copy2(ROOT / 'USER_GUIDE.txt', folder)
         notices = folder / 'licenses'
         shutil.copytree(ROOT / 'licenses', notices)
         shutil.copy2(Path(sys.base_prefix) / 'LICENSE.txt', notices / 'Python.txt')

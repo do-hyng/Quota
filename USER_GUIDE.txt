@@ -1,0 +1,76 @@
+Quota for Windows x64
+
+Quota shows the percentage of your five-hour and weekly allowances remaining
+for Codex, Claude Code, and Antigravity. A reading of 70% means you can
+still use 70% of that allowance.
+
+1. Start Quota
+
+   Right-click Quota-Windows-x64.zip and choose Extract All. Open the Quota
+   folder and double-click Quota.exe. Keep _internal beside the executable.
+   The ZIP includes the Python runtime.
+
+   To upgrade, close Quota and extract the new ZIP to a fresh folder.
+   Your settings carry over. Point any shortcuts to the new Quota.exe.
+
+2. Connect your services
+
+   Set up only the services you use. If you already signed in through the
+   tools below, skip to step 3. Otherwise, follow the installation link
+   and run the corresponding command in Windows Terminal.
+
+   Codex
+   https://developers.openai.com/codex/cli/
+   codex login
+   Sign in with your ChatGPT account in the browser.
+
+   Claude Code
+   https://code.claude.com/docs/en/quickstart
+   claude auth login
+   Sign in with the account that has your Claude subscription.
+
+   Antigravity
+   https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli
+   agy login
+   Sign in with your Google account. Run agy usage to check your balance.
+   Quota checks for local sign-in changes every ten seconds. Switching
+   accounts refreshes only Antigravity. If the new balance does not appear,
+   run agy login --status to check which account is active.
+
+   Click the refresh arrow in Quota. If you just refreshed, wait at least
+   30 seconds before trying again. A web or chat app login alone may be
+   insufficient. Never enter passwords or tokens in Quota or share them.
+
+3. Read and adjust the widget
+
+   The left column shows the five-hour limit and the right shows the
+   weekly limit. Hover over a percentage to see the time until reset.
+   Drag a service name to move the widget. The pin control keeps it on
+   top. Open settings to change size and opacity. Changes save automatically.
+
+   Quota refreshes every five minutes. Click the refresh arrow or press F5
+   to refresh manually. Click the close button to quit. Opening Quota.exe
+   again while it is running restarts the widget.
+
+4. Troubleshoot missing values
+
+   A dash means that the service has no limit for that period or Quota has
+   not received a value yet. An exclamation mark indicates a delayed or
+   failed request. A dimmed value is the previous result.
+   Check your sign-in and subscription, then wait for the next refresh.
+   The other services keep working independently.
+
+5. Local data and removal
+
+   Quota is unofficial. It uses existing sign-ins to request usage data
+   directly from each service without sending chat prompts. It updates
+   the Claude Code credentials file when renewing authentication. It runs
+   agy usage when Antigravity needs to renew authentication or Google
+   returns no project.
+
+   Quota stores settings and recent balances in %LOCALAPPDATA%\Quota.
+   To uninstall, close Quota and delete the extracted folder. Delete the
+   local data folder as well if you want to remove saved settings.
+
+Project and releases
+https://github.com/do-hyng/Quota

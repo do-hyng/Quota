@@ -1,53 +1,53 @@
 # Quota
 
-Codex·Claude Code·Antigravity의 5시간·주간 잔여 한도를 한눈에 보여주는 Windows 위젯입니다.
+Quota is a Windows widget that shows how much of your five-hour and weekly limits you have left in Codex, Claude Code, and Antigravity.
 
-[**Windows 64비트용 다운로드**](https://github.com/do-hyng/Quota/releases/latest/download/Quota-Windows-x64.zip) · [버전별 변경 사항](https://github.com/do-hyng/Quota/releases) · [사용 설명서](./사용법.txt)
+[**Download for Windows x64**](https://github.com/do-hyng/Quota/releases/latest/download/Quota-Windows-x64.zip) · [Release notes](https://github.com/do-hyng/Quota/releases) · [User guide](./USER_GUIDE.txt)
 
-![Quota에서 서비스별로 5시간과 주간 잔여 한도를 표시하는 예시](assets/preview.png)
+![Quota showing sample five-hour and weekly balances for all three services](assets/preview.png)
 
-수치는 **남은 비율**입니다. 예를 들어 82%라면 82%를 더 쓸 수 있습니다. 각 숫자에 마우스를 올리면 초기화까지 남은 시간이 표시됩니다. 위 이미지는 예시입니다.
+The left column shows your five-hour limit and the right column shows your weekly limit. **82% means you have 82% left to use.** Hover over a percentage to see how long until the limit resets.
 
-## 처음 사용하기
+## Get started
 
-**v1.0.0에서 업데이트하려면** 기존 위젯을 닫고 최신 ZIP을 새 폴더에 풀어 `Quota.exe`를 실행하세요. 위치와 화면 설정은 유지됩니다. 바로가기를 쓰고 있다면 새 실행 파일에 연결하세요.
+1. Download `Quota-Windows-x64.zip`, right-click it, and choose **Extract All**.
+2. Open the `Quota` folder and double-click **Quota.exe**. Keep the `_internal` folder next to the executable. The portable build includes Python.
+3. If you already use the tools below, give Quota a moment to load. Otherwise, follow the installation link for each service you use and run its sign-in command in Windows Terminal.
 
-1. 위 다운로드 링크에서 `Quota-Windows-x64.zip`을 받고, 파일을 우클릭해 **모두 압축 풀기**를 선택하세요.
-2. `Quota` 폴더에서 **Quota.exe**를 더블클릭하세요. Python을 따로 설치할 필요가 없습니다. `_internal` 폴더는 실행 파일 옆에 두세요.
-3. 이미 아래 프로그램에 로그인했다면 잠시 기다리세요. 처음 사용하는 서비스는 아래 표에서 설치 안내를 열고 설치한 후, Windows 시작 메뉴에서 **터미널**을 열어 해당 명령을 입력하세요. 쓰는 서비스만 연결하면 됩니다.
-
-| 서비스 | 설치 안내 | 로그인 명령 | 사용할 계정 |
+| Service | Installation | Sign-in command | Account |
 | --- | --- | --- | --- |
-| Codex | [Codex CLI](https://developers.openai.com/codex/cli/) | `codex login` | ChatGPT 계정 |
-| Claude Code | [Claude Code 설치 방법](https://code.claude.com/docs/en/quickstart) | `claude auth login` | Claude 구독 계정 |
-| Antigravity | [Antigravity CLI](https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli) | `agy login` | Google 계정 |
+| Codex | [Codex CLI](https://developers.openai.com/codex/cli/) | `codex login` | ChatGPT account |
+| Claude Code | [Claude Code setup](https://code.claude.com/docs/en/quickstart) | `claude auth login` | Claude subscription |
+| Antigravity | [Antigravity CLI](https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli) | `agy login` | Google account |
 
-로그인을 마치면 위젯의 **↻**를 누르세요. 웹이나 일반 채팅 앱에만 로그인한 경우에는 연결되지 않을 수 있습니다. Antigravity의 잔여 한도는 [최신 Antigravity CLI](https://antigravity.google/docs/changelog/)에서 `agy usage`로도 확인할 수 있습니다.
+After signing in, click **↻**. Signing in only through a browser or chat app may leave the CLI disconnected. You can also check Antigravity with `agy usage` in the [latest Antigravity CLI](https://antigravity.google/docs/changelog/).
 
-## 사용법
+**Upgrading from v1.0.0?** Close Quota, extract the latest ZIP to a new folder, and run `Quota.exe`. Quota keeps your window position and settings. Update any shortcuts to point to the new executable.
 
-- 왼쪽 이름을 끌어 이동합니다. **고정**은 항상 위에 표시하고, **설정**은 크기와 투명도를 조절합니다.
-- 5분마다 자동 조회합니다. ↻ 또는 F5로 직접 조회할 수 있습니다. 요청 간격은 최소 30초이며 서비스의 재시도 제한을 따릅니다.
-- 우클릭하면 **사용 설명서**를 열 수 있습니다. ×로 종료하고, 실행 중에 Quota.exe를 다시 열면 설정을 저장한 후 재시작합니다.
+## Use the widget
 
-**숫자가 안 보이나요?** `—`는 해당 구간이 없거나 아직 값을 받지 못했다는 뜻입니다. `!` 옆의 흐린 값은 이전 조회 결과입니다. 해당 서비스의 로그인과 구독 상태를 확인하세요. 다른 서비스는 계속 동작합니다.
+- Drag a service name to move the window. Use the pin control to keep the widget on top. Open settings to adjust size and opacity.
+- Quota refreshes every five minutes. Click **↻** or press **F5** to refresh manually. Requests for each service are at least 30 seconds apart and respect the service's retry limits.
+- Right-click the widget to open the bundled guide. The current releases include a Korean interface and guide. Click **×** to quit. Opening Quota.exe again while it is running saves your settings and restarts the widget.
 
-## 로그인 정보와 저장 위치
+**Missing a number?** A dash (`—`) means the service has no limit for that period or Quota is still waiting for data. A dimmed number next to `!` is the last known balance. Check the affected service's sign-in and subscription. The other services keep refreshing.
 
-Quota는 비공식 Windows 앱입니다. 모델에 대화 메시지를 보내지 않으며 계정별 한도를 각 서비스에 직접 요청합니다. 서비스의 내부 API, 구독 조건이나 로그인 저장 방식이 바뀌면 조회가 중단될 수 있습니다. 사용 전 각 서비스의 이용 조건과 조직 정책을 확인하세요.
+## Sign-in and local data
 
-- **Codex** 한도를 조회할 때는 `auth.json`에 저장된 ChatGPT 로그인 정보를 읽습니다. API 키 결제액은 표시하지 않습니다.
-- **Claude Code** 한도를 조회할 때는 기존 `.credentials.json`을 읽고, 인증 갱신이 필요하면 해당 파일을 업데이트합니다. [Claude Code 인증 관련 안내](https://code.claude.com/docs/en/legal-and-compliance)를 참고하세요.
-- **Antigravity**는 통합 로그인과 기존 로그인을 모두 지원합니다. Quota는 10초마다 Windows에 저장된 로그인 정보의 변경 시각을 확인합니다. 변경을 감지하면 이전 계정의 잔량을 지우고 Antigravity 한도만 다시 조회합니다.
-  - Google에서 프로젝트 정보를 제공하지 않거나 인증 갱신이 필요할 때는 기본 경로의 `agy.exe usage --json`을 창 없이 실행합니다. 일반 한도 조회 간격은 5분입니다.
-- 위치, 설정, 마지막 조회 결과와 재시도 시각은 `%LOCALAPPDATA%\Quota`에 남습니다. Quota의 캐시에 인증 토큰을 저장하지 않습니다. 인증 파일이나 토큰을 GitHub에 올리지 마세요.
+Quota is an unofficial Windows app. It requests account limits directly from each service without sending chat prompts. Changes to internal APIs, subscription terms, or sign-in storage can interrupt updates. Check each service's terms and your organization's policies before use.
 
-삭제할 때는 위젯을 닫고 압축을 푼 폴더를 삭제하세요. 설정도 지우려면 `%LOCALAPPDATA%\Quota` 폴더를 삭제하세요.
+- **Codex** uses the ChatGPT sign-in stored in `auth.json`. Quota does not display API key spending.
+- **Claude Code** uses the existing `.credentials.json` file. Quota updates the file when it renews authentication. See [Claude Code's authentication guidance](https://code.claude.com/docs/en/legal-and-compliance).
+- **Antigravity** supports both unified and legacy sign-ins. Every ten seconds, Quota checks the local Windows credential timestamp. When it changes, Quota clears the previous account's balance and refreshes only Antigravity.
+  - If Google returns no project or authentication needs renewal, Quota runs `agy.exe usage --json` from its default location without opening a terminal window. Regular quota checks still run every five minutes.
+- Quota stores window position, settings, recent results, and retry times in `%LOCALAPPDATA%\Quota`. Its cache excludes authentication tokens. Keep credential files and tokens out of GitHub.
+
+To uninstall, close Quota and delete the extracted folder. To remove saved settings as well, delete `%LOCALAPPDATA%\Quota`.
 
 <details>
-<summary>소스 실행과 빌드</summary>
+<summary>Run from source and build</summary>
 
-Windows x64, Python 3.13에서 PowerShell로 실행합니다.
+Use PowerShell on Windows x64 with Python 3.13.
 
 ```powershell
 python -m venv .venv
@@ -57,6 +57,8 @@ python -m venv .venv
 .\.venv\Scripts\pythonw.exe widget.pyw --restart
 ```
 
-`python build.py`를 같은 가상 환경에서 실행하면 `dist`에 ZIP과 SHA-256 체크섬이 생성됩니다. 배포본은 코드 서명되지 않았습니다. 포함한 외부 라이브러리의 출처와 라이선스는 [고지 파일](licenses/NOTICE.txt)과 ZIP의 `licenses` 폴더에서 볼 수 있습니다.
+Run `python build.py` in the same virtual environment to create the ZIP and SHA-256 checksum in `dist`. The executable is unsigned. See the [third-party notices](licenses/NOTICE.txt) and the ZIP's `licenses` folder for library sources and licenses.
 
 </details>
+
+[Contributing and commit conventions](./CONTRIBUTING.md)

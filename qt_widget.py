@@ -513,7 +513,7 @@ class Widget(QWidget):
 
     def open_guide(self):
         directory = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).parent
-        guide = directory / '사용법.txt'
+        guide = directory / 'USER_GUIDE.txt'
         if guide.is_file():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(guide)))
         else:
