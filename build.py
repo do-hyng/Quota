@@ -2,15 +2,40 @@
 from hashlib import sha256
 from importlib.metadata import distribution
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
 
+from widget_languages import LANGUAGES
+
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
 NAME = 'Quota-Windows-x64.zip'
+
+
+def write_guides(folder):
+    """Use the translated README text for the offline guides in each release."""
+    shutil.copy2(ROOT / 'USER_GUIDE.txt', folder)
+    guides = folder / 'guides'
+    guides.mkdir()
+    for code, strings in LANGUAGES.items():
+        if code == 'en':
+            continue
+        source = ROOT / 'docs' / f'README.{code}.md'
+        lines = [f'Quota — {strings.guide}', '']
+        for line in source.read_text(encoding='utf-8').splitlines():
+            if line.startswith(('# Quota', '[English]', '![', '[**', '| ---')):
+                continue
+            if line.startswith('|'):
+                line = line.strip('| ')
+            line = re.sub(r'\[([^\]]+)\]\((https://[^)]+)\)', r'\1  \2', line)
+            lines.append(line.removeprefix('## ').replace('**', '').replace('`', ''))
+        text = re.sub(r'\n{3,}', '\n\n', '\n'.join(lines))
+        (guides / f'{code}.txt').write_text(text + '\n\nhttps://github.com/do-hyng/Quota\n',
+                                          encoding='utf-8-sig')
 
 
 def build():
@@ -30,7 +55,7 @@ def build():
             str(ROOT / 'widget.pyw'),
         ], check=True, cwd=ROOT)
         folder = stage / 'Quota'
-        shutil.copy2(ROOT / 'USER_GUIDE.txt', folder)
+        write_guides(folder)
         notices = folder / 'licenses'
         shutil.copytree(ROOT / 'licenses', notices)
         shutil.copy2(Path(sys.base_prefix) / 'LICENSE.txt', notices / 'Python.txt')

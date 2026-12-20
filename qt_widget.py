@@ -14,12 +14,12 @@ import time
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
 
 from usage_sources import BASE, POLL_SECONDS, Usage, WindowQuota, fetch_all, gemini_credential_version
 from claude_auth import credential_version
+from widget_languages import LANGUAGES, language_code, reset_label
 
-TITLE = 'Quota — 짚 · 클 · 젬'
 BG, CARD, TEXT = '#FFFFFF', '#F4F7F6', '#24332F'
 MUTED, DIM, TRACK = '#5C6D67', '#798981', '#DEE6E2'
 PROVIDERS = [('codex', '짚', 'Codex', '#1E9B7B'),
@@ -96,20 +96,10 @@ def single_instance(restart=False):
     return None
 
 
-def reset_label(quota, now):
-    if quota.note:
-        return quota.note
-    if not quota.resets_at:
-        return '초기화 시간 미제공'
-    seconds = quota.resets_at - now
-    if seconds <= 0:
-        return '초기화 확인 중'
-    days, hours, minutes = int(seconds // 86400), int(seconds % 86400 // 3600), int(seconds % 3600 // 60)
-    if days:
-        return f'{days}일 {hours}시간 뒤 초기화'
-    if hours:
-        return f'{hours}시간 {minutes}분 뒤 초기화'
-    return f'{minutes}분 뒤 초기화' if minutes else '1분 이내 초기화'
+def interface_font(language, points=10):
+    family = {'ko': 'Malgun Gothic', 'ja': 'Yu Gothic UI', 'zh-CN': 'Microsoft YaHei UI',
+              'zh-TW': 'Microsoft JhengHei UI'}.get(language, 'Segoe UI')
+    return QFont(family, points)
 
 
 class ResetTooltip(QLabel):
@@ -119,7 +109,7 @@ class ResetTooltip(QLabel):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setFont(QFont('맑은 고딕', 10))
+        self.setFont(interface_font(parent.language))
         self.setContentsMargins(9, 6, 9, 6)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -137,12 +127,29 @@ class ResetTooltip(QLabel):
         painter.end()
 
 
+class LanguageBox(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(MUTED), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin))
+        painter.translate(self.width() - 14, self.height() / 2)
+        painter.drawPolyline(QPolygonF([QPointF(-4, -2), QPointF(0, 2), QPointF(4, -2)]))
+        painter.end()
+
+
 class AppearanceDialog(QDialog):
     def __init__(self, owner):
         super().__init__(owner, Qt.WindowType.Tool)
         self.owner = owner
-        self.setWindowTitle('위젯 설정')
-        self.setStyleSheet('QDialog { background: white; } QLabel { color: #24332F; font: 10pt "맑은 고딕"; } '
+        self.translated = {}
+        self.setStyleSheet('QDialog { background: white; } QLabel { color: #24332F; } '
+                           'QComboBox { background: #F4F7F6; color: #24332F; padding: 5px 8px; border: 1px solid #DEE6E2; border-radius: 5px; } '
+                           'QComboBox::drop-down { border: none; width: 24px; } '
+                           'QComboBox::down-arrow { image: none; } '
+                           'QComboBox:focus { border-color: #1E9B7B; } '
+                           'QComboBox QAbstractItemView { background: white; color: #24332F; selection-background-color: #1E9B7B; selection-color: white; } '
                            'QPushButton { background: #F4F7F6; color: #24332F; border: none; border-radius: 5px; padding: 7px 12px; } '
                            'QPushButton:hover { background: #DEE6E2; } '
                            'QSlider::groove:horizontal { height: 5px; background: #DEE6E2; border-radius: 2px; } '
@@ -151,13 +158,29 @@ class AppearanceDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
-        self.size_slider, self.size_value = self.add_slider(layout, '크기', 80, 160, round(owner.zoom * 100), '작게', '크게')
+        languages = QHBoxLayout()
+        language_label = self.label('language', bold=True)
+        languages.addWidget(language_label)
+        languages.addStretch()
+        self.language_box = LanguageBox()
+        self.language_box.setMinimumWidth(168)
+        for code, strings in LANGUAGES.items():
+            self.language_box.addItem(strings.name, code)
+            self.language_box.setItemData(self.language_box.count() - 1, interface_font(code), Qt.ItemDataRole.FontRole)
+        self.language_box.setCurrentIndex(self.language_box.findData(owner.language))
+        self.language_box.currentIndexChanged.connect(self.select_language)
+        language_label.setBuddy(self.language_box)
+        languages.addWidget(self.language_box)
+        layout.addLayout(languages)
+        self.size_slider, self.size_value = self.add_slider(
+            layout, 'size', 80, 160, round(owner.zoom * 100), 'smaller', 'larger')
         layout.addSpacing(4)
-        self.opacity_slider, self.opacity_value = self.add_slider(layout, '투명도', 0, 80, round((1 - owner.opacity) * 100), '불투명', '더 투명하게')
+        self.opacity_slider, self.opacity_value = self.add_slider(
+            layout, 'transparency', 0, 80, round((1 - owner.opacity) * 100), 'opaque', 'transparent')
         buttons = QHBoxLayout()
-        reset = QPushButton('기본값')
+        reset = self.translated['defaults'] = QPushButton()
         reset.clicked.connect(self.reset_appearance)
-        close = QPushButton('닫기')
+        close = self.translated['close'] = QPushButton()
         close.clicked.connect(self.close)
         buttons.addWidget(reset)
         buttons.addStretch()
@@ -166,14 +189,34 @@ class AppearanceDialog(QDialog):
         layout.addLayout(buttons)
         self.size_slider.valueChanged.connect(owner.apply_size)
         self.opacity_slider.valueChanged.connect(owner.apply_transparency)
-        self.setFixedWidth(280)
-        self.setFixedHeight(self.sizeHint().height())
+        self.retranslate()
 
-    @staticmethod
-    def add_slider(layout, title, lower, upper, value, left, right):
+    def select_language(self, index):
+        self.owner.apply_language(self.language_box.itemData(index))
+
+    def retranslate(self):
+        strings = self.owner.strings
+        self.language_box.setCurrentIndex(self.language_box.findData(self.owner.language))
+        self.setWindowTitle('Quota · ' + strings.settings)
+        self.setFont(interface_font(self.owner.language))
+        for key, control in self.translated.items():
+            control.setText(getattr(strings, key))
+        self.language_box.setAccessibleName(strings.language)
+        self.size_slider.setAccessibleName(strings.size)
+        self.opacity_slider.setAccessibleName(strings.transparency)
+        self.layout().invalidate()
+        hint = self.sizeHint()
+        self.setFixedSize(max(310, hint.width()), hint.height())
+
+    def label(self, key, bold=False):
+        label = self.translated[key] = QLabel()
+        if bold:
+            label.setStyleSheet('font-weight: bold;')
+        return label
+
+    def add_slider(self, layout, title, lower, upper, value, left, right):
         heading = QHBoxLayout()
-        title_label = QLabel(title)
-        title_label.setStyleSheet('font-weight: bold;')
+        title_label = self.label(title, bold=True)
         value_label = QLabel(f'{value}%')
         heading.addWidget(title_label)
         heading.addStretch()
@@ -186,9 +229,9 @@ class AppearanceDialog(QDialog):
         slider.valueChanged.connect(lambda current: value_label.setText(f'{current}%'))
         layout.addWidget(slider)
         hints = QHBoxLayout()
-        hints.addWidget(QLabel(left))
+        hints.addWidget(self.label(left))
         hints.addStretch()
-        hints.addWidget(QLabel(right))
+        hints.addWidget(self.label(right))
         layout.addLayout(hints)
         return slider, value_label
 
@@ -208,7 +251,8 @@ class Widget(QWidget):
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.topmost)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowOpacity(self.opacity)
-        self.setWindowTitle(TITLE)
+        self.language = language_code(self.settings.get('language'))
+        self.setWindowTitle(self.widget_title())
         self.setMouseTracking(True)
         self.setFixedSize(round(WIDTH * self.zoom), round(HEIGHT * self.zoom))
         self.results = {key: Usage(key) for key, *_ in PROVIDERS}
@@ -249,10 +293,32 @@ class Widget(QWidget):
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(250)
         self.poll_timer.timeout.connect(self.tick)
+        self.last_frame_tick = 0
         self.last_tooltip_tick = 0
         if start_timers:
             self.poll_timer.start()
             QTimer.singleShot(120, lambda: self.refresh(automatic=True))
+
+    @property
+    def strings(self):
+        return LANGUAGES[self.language]
+
+    def widget_title(self):
+        return 'Quota — 짚 · 클 · 젬' if self.language == 'ko' else 'Quota'
+
+    def apply_language(self, code):
+        code = language_code(code)
+        if code == self.language:
+            return
+        self.hide_tooltip()
+        self.hover = None
+        self.language = code
+        self.setWindowTitle(self.widget_title())
+        self.tooltip_window.setFont(interface_font(code))
+        if self.settings_dialog is not None:
+            self.settings_dialog.retranslate()
+        self.invalidate()
+        self.save_settings()
 
     def work_area(self):
         screen = QApplication.screenAt(self.frameGeometry().center()) or QApplication.primaryScreen()
@@ -305,11 +371,11 @@ class Widget(QWidget):
     @staticmethod
     def toolbar_buttons():
         center = CONTENT_WIDTH + (WIDTH - CONTENT_WIDTH) / 2
-        return [('refresh', center, 18, '↻'), ('pin', center, 45, '고정'),
-                ('settings', center, 72, '설정'), ('close', center, 99, '×')]
+        return [('refresh', center, 18), ('pin', center, 45),
+                ('settings', center, 72), ('close', center, 99)]
 
-    def text(self, painter, x, y, text, size=11, color=TEXT, bold=False, anchor='nw'):
-        font = QFont('맑은 고딕')
+    def text(self, painter, x, y, text, size=11, color=TEXT, bold=False, anchor='nw', *, localized=False):
+        font = interface_font(self.language) if localized else QFont('Malgun Gothic')
         font.setPixelSize(size)
         font.setBold(bold)
         painter.setFont(font)
@@ -317,8 +383,9 @@ class Widget(QWidget):
         width, height = metrics.horizontalAdvance(text), metrics.height()
         if anchor == 'ne':
             x -= width
-        elif anchor == 'center':
-            x -= width / 2
+        elif anchor in ('w', 'center'):
+            if anchor == 'center':
+                x -= width / 2
             y -= height / 2
         painter.setPen(QColor(color))
         painter.drawText(QPointF(x, y + metrics.ascent()), text)
@@ -353,6 +420,29 @@ class Widget(QWidget):
         painter.drawPolygon(arrow)
         painter.restore()
 
+    @staticmethod
+    def draw_tool(painter, name, x, y, color):
+        painter.save()
+        painter.translate(x, y)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(color), 1.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin))
+        if name == 'pin':
+            painter.rotate(35)
+            painter.drawPolygon(QPolygonF([QPointF(a, b) for a, b in
+                [(-3.5, -5.5), (3.5, -5.5), (2.4, -4), (2.4, -1), (4.5, 1.5),
+                 (-4.5, 1.5), (-2.4, -1), (-2.4, -4)]]))
+            painter.drawLine(QPointF(0, 1.5), QPointF(0, 6))
+        else:
+            gear = QPolygonF()
+            for tooth in range(8):
+                for angle, radius in [(-17, 4.8), (-10, 6.2), (10, 6.2), (17, 4.8)]:
+                    theta = math.radians(tooth * 45 + angle)
+                    gear.append(QPointF(radius * math.cos(theta), radius * math.sin(theta)))
+            painter.drawPolygon(gear)
+            painter.drawEllipse(QPointF(), 2.2, 2.2)
+        painter.restore()
+
     def render_frame(self):
         dpr = self.devicePixelRatioF()
         pixel_w, pixel_h = round(self.width() * dpr), round(self.height() * dpr)
@@ -365,7 +455,7 @@ class Widget(QWidget):
         self.rounded(painter, 0, 0, WIDTH, HEIGHT, 10, BG)
         painter.setPen(QPen(QColor(TRACK), .7))
         painter.drawLine(QPointF(CONTENT_WIDTH, 11), QPointF(CONTENT_WIDTH, HEIGHT - 8))
-        for name, x, y, label in self.toolbar_buttons():
+        for name, x, y in self.toolbar_buttons():
             if self.hover == name:
                 self.rounded(painter, x - 14, y - 11, 28, 22, 5, TRACK)
             active = (name == 'pin' and self.topmost) or (name == 'refresh' and self.refreshing)
@@ -377,25 +467,30 @@ class Widget(QWidget):
                 painter.drawLine(QPointF(x - 3, y - 3), QPointF(x + 3, y + 3))
                 painter.drawLine(QPointF(x - 3, y + 3), QPointF(x + 3, y - 3))
             else:
-                self.text(painter, x, y, label, 10, color, anchor='center')
-        self.text(painter, QUOTA_LEFT + QUOTA_WIDTH, 6, '5시간', 9, MUTED, True, 'ne')
-        self.text(painter, QUOTA_LEFT + QUOTA_STEP + QUOTA_WIDTH, 6, '주간', 9, MUTED, True, 'ne')
+                self.draw_tool(painter, name, x, y, color)
+        for column, heading in enumerate((self.strings.five_hours, self.strings.weekly)):
+            self.text(painter, QUOTA_LEFT + column * QUOTA_STEP + QUOTA_WIDTH, 6, heading,
+                      9, MUTED, True, 'ne', localized=True)
         now = time.time()
         for index, (key, nick, name, color) in enumerate(PROVIDERS):
             y = ROW_TOP + index * ROW_STEP
             result = self.results[key]
             stale = bool(result.error) or bool(result.checked_at and now - result.checked_at > POLL_SECONDS * 2)
             self.rounded(painter, 7, y, CONTENT_WIDTH - 14, ROW_HEIGHT, 6, CARD)
-            self.text(painter, 14, y + 4, nick, 14, color, True)
-            self.text(painter, 32, y + 8, name, 9, DIM)
+            if self.language == 'ko':
+                self.text(painter, 14, y + 4, nick, 14, color, True)
+                self.text(painter, 32, y + 8, name, 9, DIM)
+            else:
+                self.text(painter, 12, y + ROW_HEIGHT / 2, name, 13, color, True, 'w')
             if stale:
-                self.text(painter, 83, y + 5, '!', 11, '#9B692E')
+                self.text(painter, 92, y + 5, '!', 11, '#9B692E')
             for column, period in enumerate(('5h', 'weekly')):
                 quota = result.windows.get(period, WindowQuota())
                 unavailable = quota.remaining is None or (quota.resets_at is not None and quota.resets_at <= now) or bool(quota.note and quota.remaining is not None)
                 x = QUOTA_LEFT + column * QUOTA_STEP
                 value = '—' if unavailable else f'{quota.remaining:.0f}%'
-                self.text(painter, x + QUOTA_WIDTH, y + 1, value, 14, DIM if stale or unavailable else TEXT, True, 'ne')
+                self.text(painter, x + QUOTA_WIDTH, y + 1, value, 14 if unavailable else 13,
+                          DIM if stale or unavailable else TEXT, True, 'ne')
                 self.rounded(painter, x, y + 20, QUOTA_WIDTH, 3, 1.5, TRACK)
                 if not unavailable and quota.remaining > 0:
                     amount = max(1, QUOTA_WIDTH * quota.remaining / 100)
@@ -420,7 +515,7 @@ class Widget(QWidget):
 
     def button_at(self, x, y):
         x, y = x / self.zoom, y / self.zoom
-        for name, cx, cy, _ in self.toolbar_buttons():
+        for name, cx, cy in self.toolbar_buttons():
             if cx - 14 <= x <= cx + 14 and cy - 11 <= y <= cy + 11:
                 return name
         for index, (key, *_) in enumerate(PROVIDERS):
@@ -438,7 +533,7 @@ class Widget(QWidget):
         self.hover = target
         cursor = Qt.CursorShape.PointingHandCursor if target in ('refresh', 'pin', 'settings', 'close') else Qt.CursorShape.SizeAllCursor if target == 'drag' else Qt.CursorShape.ArrowCursor
         self.setCursor(cursor)
-        if target and target.startswith('quota:'):
+        if target and target != 'drag':
             self.tooltip_timer.start(350)
         self.invalidate()
 
@@ -472,25 +567,34 @@ class Widget(QWidget):
         self.tooltip_window.hide()
 
     def tooltip_text(self, provider, period):
-        quota = self.results[provider].windows.get(period, WindowQuota(note='조회 중' if provider in self.pending else '조회 대기'))
-        return reset_label(quota, time.time())
+        quota = self.results[provider].windows.get(period)
+        if quota is None:
+            return self.strings.loading if provider in self.pending else self.strings.waiting
+        return reset_label(quota, time.time(), self.language)
 
     def show_hover_tooltip(self):
-        if not self.hover or not self.hover.startswith('quota:'):
+        if not self.hover:
             return
-        _, provider, period = self.hover.split(':')
-        self.show_tooltip(provider, period)
+        if self.hover.startswith('quota:'):
+            _, provider, period = self.hover.split(':')
+            self.show_tooltip(provider, period)
+        elif self.hover in ('refresh', 'settings', 'pin', 'close'):
+            self.place_tooltip(getattr(self.strings, self.hover), (CONTENT_WIDTH + WIDTH) / 2)
 
     def show_tooltip(self, provider, period):
         if self.hover != f'quota:{provider}:{period}':
             return
-        self.tooltip_window.setText(self.tooltip_text(provider, period))
-        self.tooltip_window.adjustSize()
         column = 0 if period == '5h' else 1
-        cell_x = self.x() + round((QUOTA_LEFT + column * QUOTA_STEP) * self.zoom)
+        center = QUOTA_LEFT + column * QUOTA_STEP + QUOTA_WIDTH / 2
+        self.place_tooltip(self.tooltip_text(provider, period), center)
+
+    def place_tooltip(self, text, center):
+        self.tooltip_window.setText(text)
+        self.tooltip_window.adjustSize()
+        cell_x = self.x() + round(center * self.zoom)
         w, h = self.tooltip_window.width(), self.tooltip_window.height()
         area = self.work_area()
-        x = max(area.left(), min(cell_x + (round(QUOTA_WIDTH * self.zoom) - w) // 2, area.right() - w + 1))
+        x = max(area.left(), min(cell_x - w // 2, area.right() - w + 1))
         y = self.y() - h - 6
         if y < area.top():
             y = min(self.y() + self.height() + 6, area.bottom() - h + 1)
@@ -500,24 +604,26 @@ class Widget(QWidget):
     def contextMenuEvent(self, event):
         self.hide_tooltip()
         menu = QMenu(self)
-        menu.addAction('지금 새로고침', self.refresh)
-        pin = menu.addAction('항상 위에 표시')
+        menu.setFont(interface_font(self.language))
+        menu.addAction(self.strings.refresh, self.refresh)
+        pin = menu.addAction(self.strings.pin)
         pin.setCheckable(True)
         pin.setChecked(self.topmost)
         pin.triggered.connect(self.toggle_pin)
-        menu.addAction('설정 · 크기 / 투명도', self.open_settings)
-        menu.addAction('사용 설명서', self.open_guide)
+        menu.addAction(self.strings.settings, self.open_settings)
+        menu.addAction(self.strings.guide, self.open_guide)
         menu.addSeparator()
-        menu.addAction('닫기', self.close)
+        menu.addAction(self.strings.close, self.close)
         menu.exec(event.globalPos())
 
     def open_guide(self):
         directory = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).parent
-        guide = directory / 'USER_GUIDE.txt'
+        guide = directory / ('USER_GUIDE.txt' if self.language == 'en' else f'guides/{self.language}.txt')
         if guide.is_file():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(guide)))
         else:
-            QDesktopServices.openUrl(QUrl('https://github.com/do-hyng/Quota#readme'))
+            page = '#readme' if self.language == 'en' else f'/blob/main/docs/README.{self.language}.md'
+            QDesktopServices.openUrl(QUrl('https://github.com/do-hyng/Quota' + page))
 
     def toggle_pin(self):
         self.topmost = not self.topmost
@@ -567,7 +673,8 @@ class Widget(QWidget):
         self.save_settings()
 
     def save_settings(self):
-        save_local(SETTINGS, {'x': self.x(), 'y': self.y(), 'topmost': self.topmost, 'opacity': self.opacity, 'zoom': self.zoom})
+        save_local(SETTINGS, {'x': self.x(), 'y': self.y(), 'topmost': self.topmost, 'opacity': self.opacity,
+                              'zoom': self.zoom, 'language': self.language})
 
     def refresh(self, automatic=False):
         now = time.time()
@@ -646,13 +753,17 @@ class Widget(QWidget):
             self.show()
             self.raise_()
             self.activateWindow()
-        now_tick = int(time.time()) // 10
-        if changed or now_tick != self.last_tooltip_tick:
-            self.last_tooltip_tick = now_tick
+        now = int(time.time())
+        if changed or now // 10 != self.last_frame_tick:
+            self.last_frame_tick = now // 10
             self.invalidate()
-            if self.tooltip_window.isVisible() and self.hover and self.hover.startswith('quota:'):
-                _, key, period = self.hover.split(':')
+        if (self.tooltip_window.isVisible() and self.hover and self.hover.startswith('quota:')
+                and (changed or now != self.last_tooltip_tick)):
+            self.last_tooltip_tick = now
+            _, key, period = self.hover.split(':')
+            if self.tooltip_window.text() != self.tooltip_text(key, period):
                 self.show_tooltip(key, period)
+                self.invalidate()
 
     def closeEvent(self, event):
         self.poll_timer.stop()

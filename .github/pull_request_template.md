@@ -1,3 +1,5 @@
+[English](https://github.com/do-hyng/Quota/blob/main/README.md) · [한국어](https://github.com/do-hyng/Quota/blob/main/docs/README.ko.md) · [日本語](https://github.com/do-hyng/Quota/blob/main/docs/README.ja.md) · [简体中文](https://github.com/do-hyng/Quota/blob/main/docs/README.zh-CN.md) · [繁體中文](https://github.com/do-hyng/Quota/blob/main/docs/README.zh-TW.md) · [Español](https://github.com/do-hyng/Quota/blob/main/docs/README.es.md) · [Français](https://github.com/do-hyng/Quota/blob/main/docs/README.fr.md) · [Deutsch](https://github.com/do-hyng/Quota/blob/main/docs/README.de.md) · [Português (Brasil)](https://github.com/do-hyng/Quota/blob/main/docs/README.pt-BR.md) · [Русский](https://github.com/do-hyng/Quota/blob/main/docs/README.ru.md)
+
 ## Changes
 
 <!-- Use a short English title such as "fix: refresh quota after sign-in".

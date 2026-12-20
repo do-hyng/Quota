@@ -1,12 +1,14 @@
 # Quota
 
+**English** · [한국어](docs/README.ko.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-CN.md) · [繁體中文](docs/README.zh-TW.md) · [Español](docs/README.es.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Русский](docs/README.ru.md)
+
 Quota is a Windows widget that shows how much of your five-hour and weekly limits you have left in Codex, Claude Code, and Antigravity.
 
 [**Download for Windows x64**](https://github.com/do-hyng/Quota/releases/latest/download/Quota-Windows-x64.zip) · [Release notes](https://github.com/do-hyng/Quota/releases) · [User guide](./USER_GUIDE.txt)
 
 ![Quota showing sample five-hour and weekly balances for all three services](assets/preview.png)
 
-The left column shows your five-hour limit and the right column shows your weekly limit. **82% means you have 82% left to use.** Hover over a percentage to see how long until the limit resets.
+The left column shows your five-hour limit and the right column shows your weekly limit. The numbers show **remaining quota**. For example, 82% means you have used 18%. Hover over a percentage to see how long until the limit resets.
 
 ## Get started
 
@@ -22,13 +24,14 @@ The left column shows your five-hour limit and the right column shows your weekl
 
 After signing in, click **↻**. Signing in only through a browser or chat app may leave the CLI disconnected. You can also check Antigravity with `agy usage` in the [latest Antigravity CLI](https://antigravity.google/docs/changelog/).
 
-**Upgrading from v1.0.0?** Close Quota, extract the latest ZIP to a new folder, and run `Quota.exe`. Quota keeps your window position and settings. Update any shortcuts to point to the new executable.
+**Upgrading from an earlier version?** Close Quota, extract the latest ZIP to a new folder, and run `Quota.exe`. Quota keeps your window position and settings. Update any shortcuts to point to the new executable.
 
 ## Use the widget
 
-- Drag a service name to move the window. Use the pin control to keep the widget on top. Open settings to adjust size and opacity.
+- Drag a service name to move the window. Use the pin control to keep the widget on top. Select the gear to adjust size, transparency, and language.
+- **Settings → Language** switches the interface immediately. Choose English (default), Korean, Japanese, Simplified Chinese, Traditional Chinese, Spanish, French, German, Brazilian Portuguese, or Russian. Quota remembers your choice. Korean keeps the short labels beside the service names. Other languages show Codex, Claude, and Antigravity in their service colors.
 - Quota refreshes every five minutes. Click **↻** or press **F5** to refresh manually. Requests for each service are at least 30 seconds apart and respect the service's retry limits.
-- Right-click the widget to open the bundled guide. The current releases include a Korean interface and guide. Click **×** to quit. Opening Quota.exe again while it is running saves your settings and restarts the widget.
+- Right-click the widget to open the guide in your selected language. Releases v1.0.0 and v1.0.1 have a Korean-only interface and guide. Click **×** to quit. Opening Quota.exe again while it is running saves your settings and restarts the widget.
 
 **Missing a number?** A dash (`—`) means the service has no limit for that period or Quota is still waiting for data. A dimmed number next to `!` is the last known balance. Check the affected service's sign-in and subscription. The other services keep refreshing.
 

@@ -35,7 +35,7 @@ The [commit hook](.githooks/commit-msg) checks the type, spacing, and printable 
 ## Before merging
 
 1. Use a public Git identity. Review `git diff --cached` and run `git diff --cached --check`. Exclude credentials, personal paths, account data, local widget settings, caches, and build artifacts.
-2. Update the [README](README.md) and user guide when behavior or setup changes. Use Codex, Claude Code, and Antigravity in documentation.
+2. Update the [README](README.md), the translated guides in [docs](docs/), and the English user guide when behavior or setup changes. Use Codex, Claude Code, and Antigravity in documentation. Run `python make_assets.py` on Windows after a visual change to regenerate the ten previews with sample data. The build uses the translated guides for offline help.
 3. For code changes, run the unit tests and Qt checks in the [source setup](README.md). For documentation changes, verify the links, examples, and affected instructions.
 4. Open a PR to `main`. Explain the change and record actual checks, results, and limitations in English. Keep the work log in the PR. Create a separate issue only when explicitly requested.
 5. Review the diff and checks. Squash the PR into one commit. Preserve genuine co-author trailers after a blank line, including `Co-authored-by: Codex <codex@openai.com>` when Codex contributed.

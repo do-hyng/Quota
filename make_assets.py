@@ -7,8 +7,9 @@ import time
 
 os.environ['QT_QPA_PLATFORM'] = 'windows'
 os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '0'
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
 import qt_widget as widget
@@ -17,20 +18,14 @@ ASSETS = Path(__file__).resolve().parent / 'assets'
 
 
 def icon(size):
-    image = QImage(size * 4, size * 4, QImage.Format.Format_ARGB32_Premultiplied)
+    renderer = QSvgRenderer(str(ASSETS / 'Quota.svg'))
+    if not renderer.isValid():
+        raise ValueError('Invalid Quota.svg')
+    image = QImage(size * 5, size * 5, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.scale(size / 64, size / 64)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor('#122523'))
-    painter.drawRoundedRect(QRectF(4, 4, 248, 248), 60, 60)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    for start, color in [(44, '#50D5AE'), (164, '#FF9A70'), (284, '#8DB9FF')]:
-        painter.setPen(QPen(QColor(color), 30, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawArc(QRectF(49, 49, 148, 148), start * 16, 90 * 16)
-    painter.setPen(QPen(QColor('#F4FAF8'), 28, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    painter.drawLine(QPointF(146, 146), QPointF(201, 201))
+    renderer.render(painter)
     painter.end()
     out = QBuffer()
     out.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -42,7 +37,7 @@ def icon(size):
 def generate():
     app = QApplication([])
     ASSETS.mkdir(exist_ok=True)
-    sizes = [16, 24, 32, 48, 64, 128, 256]
+    sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
     header = struct.pack('<HHH', 0, 1, len(sizes))
     data = b''
     for size in sizes:
@@ -62,7 +57,11 @@ def generate():
             windows = {period: widget.WindowQuota(n, time.time() + 86400, '')
                        for period, n in zip(('5h', 'weekly'), numbers)}
             view.results[key] = widget.Usage(key, windows, time.time())
-        assert view.render_frame().save(str(ASSETS / 'preview.png'))
+        for code in widget.LANGUAGES:
+            view.apply_language(code)
+            filename = 'preview.png' if code == 'en' else f'preview-{code}.png'
+            if not view.render_frame().save(str(ASSETS / filename)):
+                raise OSError(f'Could not write {filename}')
         view.close()
         app.processEvents()
 

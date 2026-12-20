@@ -1,17 +1,79 @@
 """Exercise the real Qt renderer and controls without account requests."""
+import os
 from pathlib import Path
 import tempfile
 import time
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 import qt_widget as module
 
 
+def verify_languages(widget, app):
+    widget.settings_dialog = dialog = module.AppearanceDialog(widget)
+    box = dialog.language_box
+    assert widget.language == 'en' and box.count() == 10
+    assert [box.itemData(i) for i in range(box.count())] == list(module.LANGUAGES)
+    toolbars = {}
+    for i, (code, strings) in enumerate(module.LANGUAGES.items()):
+        box.setCurrentIndex(i)
+        app.processEvents()
+        assert widget.language == code and box.currentText() == strings.name
+        assert all(label.text() == getattr(strings, key) for key, label in dialog.translated.items())
+        assert widget.tooltip_text('codex', '5h') == strings.waiting
+        for result in widget.results.values():
+            result.windows = {'5h': module.WindowQuota(100, None, ''), 'weekly': module.WindowQuota(7, None, '')}
+        widget.results['gemini'].error = 'test'
+        for percent in (80, 100, 120, 125, 160):
+            widget.apply_size(percent)
+            frame = widget.render_frame()
+            balances = [(size, bold) for text, _, size, bold in widget.text_regions if text.endswith('%')]
+            assert balances == [(13, True)] * 6, (code, percent, balances)
+            left = round(module.CONTENT_WIDTH * widget.zoom * frame.devicePixelRatio())
+            toolbar = frame.copy(left, 0, frame.width() - left, frame.height())
+            assert toolbar == toolbars.setdefault(percent, toolbar), (code, percent)
+            labels = {s: (rect, size, bold) for s, rect, size, bold in widget.text_regions}
+            assert labels[strings.five_hours][2] and labels[strings.weekly][2]
+            for row, (key, nick, name, color) in enumerate(module.PROVIDERS):
+                assert (nick in labels) == (code == 'ko')
+                if code == 'ko':
+                    assert labels[nick][1:] == (14, True) and labels[name][1:] == (9, False)
+                else:
+                    assert labels[name][1:] == (13, True)
+                    center = module.ROW_TOP + row * module.ROW_STEP + module.ROW_HEIGHT / 2
+                    assert labels[name][0].center().y() == center
+                assert labels[name][0].right() < labels['!'][0].left(), (code, name, labels[name])
+            assert labels['!'][0].right() <= module.QUOTA_LEFT
+            assert labels[strings.five_hours][0].right() < labels[strings.weekly][0].left()
+        for result in widget.results.values():
+            result.windows.clear()
+        assert module.read_local(module.SETTINGS)['language'] == code
+        restored = module.Widget(start_timers=False)
+        assert restored.language == code
+        restored.close()
+    box.setCurrentIndex(box.findData('ko'))
+    assert widget.language == 'ko'
+    for target, text in [('pin', '항상 위에 표시'), ('settings', '설정')]:
+        widget.set_hover(target)
+        widget.tooltip_timer.stop()
+        widget.show_hover_tooltip()
+        assert widget.tooltip_window.text() == text
+        widget.set_hover(None)
+    dialog.close()
+    widget.settings_dialog = None
+
+
 def verify():
     module.gemini_credential_version = lambda: 0
     app = QApplication.instance() or QApplication([])
+    # On Windows Qt's offscreen plugin can start with only a square placeholder font.
+    if app.platformName() == 'offscreen' and not QFontDatabase.families():
+        fonts = Path(os.environ['SystemRoot']) / 'Fonts'
+        for face in ('malgun.ttf', 'malgunbd.ttf', 'segoeui.ttf', 'segoeuib.ttf',
+                     'msyh.ttc', 'msjh.ttc', 'YuGothM.ttc'):
+            QFontDatabase.addApplicationFont(str(fonts / face))
     temporary = tempfile.TemporaryDirectory(prefix='quota-qt-check-')
     module.SETTINGS = Path(temporary.name) / 'settings.json'
     module.CACHE = Path(temporary.name) / 'cache.json'
@@ -19,6 +81,7 @@ def verify():
     widget = module.Widget(start_timers=False)
     widget.setWindowOpacity(0)
     widget.tooltip_window.setWindowOpacity(0)
+    verify_languages(widget, app)
     reset_base = int(time.time()) + 86400 + 120
     for index, (key, *_) in enumerate(module.PROVIDERS):
         widget.results[key].error = ''
@@ -44,14 +107,14 @@ def verify():
                 if label in ('5시간', '주간'):
                     assert bold
                 if label.endswith('%'):
-                    assert size == 14
-            for name, x, y, _ in widget.toolbar_buttons():
+                    assert size == 13 and bold
+            for name, x, y in widget.toolbar_buttons():
                 assert widget.button_at(x * widget.zoom, y * widget.zoom) == name
-                if name in ('refresh', 'close'):
-                    colors = {frame.pixelColor(round(x * widget.zoom) + dx, round(y * widget.zoom) + dy).rgba()
-                              for dx in range(-round(6 * widget.zoom), round(6 * widget.zoom) + 1)
-                              for dy in range(-round(6 * widget.zoom), round(6 * widget.zoom) + 1)}
-                    assert len(colors) >= 5, (name, colors)
+                scale = widget.zoom * frame.devicePixelRatio()
+                offsets = range(-round(6 * scale), round(6 * scale) + 1)
+                colors = {frame.pixelColor(round(x * scale) + dx, round(y * scale) + dy).rgba()
+                          for dx in offsets for dy in offsets}
+                assert len(colors) >= 5, (name, colors)
             for index, (key, *_) in enumerate(module.PROVIDERS):
                 assert widget.button_at(20 * widget.zoom, (module.ROW_TOP + index * module.ROW_STEP + 10) * widget.zoom) == 'drag'
                 for column, period in enumerate(('5h', 'weekly')):
@@ -62,7 +125,9 @@ def verify():
                     widget.set_hover(target)
                     widget.tooltip_timer.stop()
                     widget.show_tooltip(key, period)
-                    assert widget.tooltip_window.text() == f'1일 {index * 2 + column}시간 뒤 초기화'
+                    hours = index * 2 + column
+                    expected = f'1일 {hours}시간 뒤 초기화' if hours else '1일 뒤 초기화'
+                    assert widget.tooltip_window.text() == expected
                     tooltip = widget.tooltip_window
                     assert not tooltip.frameGeometry().intersects(widget.frameGeometry())
                     assert widget.work_area().contains(tooltip.frameGeometry())
@@ -110,7 +175,7 @@ def verify():
         restored = module.Widget(start_timers=False)
         assert restored.zoom == 1 and restored.opacity == .93 and restored.topmost == widget.topmost
         restored.close()
-        print('PASS: 80/100/120/125/160% rendering, opaque non-overlapping tooltips at screen edges, pin and persistent settings.')
+        print('PASS: 10 languages, 80/100/120/125/160% rendering, opaque non-overlapping tooltips at screen edges, pin and persistent settings.')
     finally:
         widget.close()
         app.processEvents()

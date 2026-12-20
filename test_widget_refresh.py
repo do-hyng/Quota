@@ -71,6 +71,23 @@ class RefreshSchedulingTests(unittest.TestCase):
     def requested(self):
         return self.thread.call_args.kwargs['args'][1]
 
+    def test_hovered_countdown_crosses_minute_and_reset_without_extra_requests(self):
+        for key in self.widget.next_refresh:
+            self.widget.next_refresh[key] = 1800000300
+        self.widget.results['codex'].windows['5h'] = module.WindowQuota(80, 1800000062, '')
+        self.widget.set_hover('quota:codex:5h')
+        self.widget.tooltip_timer.stop()
+        with patch.object(self.widget.tooltip_window, 'isVisible', return_value=True), \
+                patch.object(self.widget, 'place_tooltip') as place:
+            for second, expected in [(2, 'Resets in 1m'), (3, 'Resets in under a minute'),
+                                     (62, 'Checking for a reset…')]:
+                self.clock.return_value = 1800000000 + second
+                self.widget.tick()
+                self.assertEqual(place.call_args.args[0], expected)
+                self.widget.tooltip_window.setText(expected)
+            self.assertEqual(place.call_count, 3)
+        self.thread.assert_not_called()
+
     def test_one_providers_cooldown_does_not_stop_other_providers(self):
         self.widget.next_allowed['claude'] = 1800003600
         self.widget.refresh()
