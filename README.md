@@ -16,13 +16,13 @@ Codex·Claude Code·Antigravity의 5시간·주간 잔여 한도를 한눈에 �
 2. `Quota` 폴더에서 **Quota.exe**를 더블클릭하세요. Python을 따로 설치할 필요가 없습니다. `_internal` 폴더는 실행 파일 옆에 두세요.
 3. 이미 아래 프로그램에 로그인했다면 잠시 기다리세요. 처음 사용하는 서비스는 아래 표에서 설치 안내를 열고 설치한 후, Windows 시작 메뉴에서 **터미널**을 열어 해당 명령을 입력하세요. 쓰는 서비스만 연결하면 됩니다.
 
-| 표시 | 설치 안내 | 로그인 명령 | 사용할 계정 |
+| 서비스 | 설치 안내 | 로그인 명령 | 사용할 계정 |
 | --- | --- | --- | --- |
-| 짚 | [Codex CLI](https://developers.openai.com/codex/cli/) | `codex login` | ChatGPT 계정 |
-| 클 | [Claude Code](https://code.claude.com/docs/en/quickstart) | `claude auth login` | Claude 구독 계정 |
-| 젬 | [Antigravity CLI](https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli) | `agy login` | Google 계정 |
+| Codex | [Codex CLI](https://developers.openai.com/codex/cli/) | `codex login` | ChatGPT 계정 |
+| Claude Code | [Claude Code 설치 방법](https://code.claude.com/docs/en/quickstart) | `claude auth login` | Claude 구독 계정 |
+| Antigravity | [Antigravity CLI](https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli) | `agy login` | Google 계정 |
 
-로그인을 마치면 위젯의 **↻**를 누르세요. 웹이나 일반 채팅 앱에만 로그인한 경우에는 연결되지 않을 수 있습니다. 젬은 [최신 Antigravity CLI](https://antigravity.google/docs/changelog/)에서 `agy usage`로도 확인할 수 있습니다.
+로그인을 마치면 위젯의 **↻**를 누르세요. 웹이나 일반 채팅 앱에만 로그인한 경우에는 연결되지 않을 수 있습니다. Antigravity의 잔여 한도는 [최신 Antigravity CLI](https://antigravity.google/docs/changelog/)에서 `agy usage`로도 확인할 수 있습니다.
 
 ## 사용법
 
@@ -36,10 +36,10 @@ Codex·Claude Code·Antigravity의 5시간·주간 잔여 한도를 한눈에 �
 
 Quota는 비공식 Windows 앱입니다. 모델에 대화 메시지를 보내지 않으며 계정별 한도를 각 서비스에 직접 요청합니다. 서비스의 내부 API, 구독 조건이나 로그인 저장 방식이 바뀌면 조회가 중단될 수 있습니다. 사용 전 각 서비스의 이용 조건과 조직 정책을 확인하세요.
 
-- 짚은 Codex의 `auth.json`에 저장된 ChatGPT 로그인을 읽습니다. API 키 결제액은 표시하지 않습니다.
-- 클은 Claude Code의 기존 `.credentials.json`을 읽고, 인증 갱신이 필요하면 해당 파일을 업데이트합니다. [Claude Code 인증 관련 안내](https://code.claude.com/docs/en/legal-and-compliance)를 참고하세요.
-- 젬은 Antigravity의 통합 로그인과 기존 로그인을 지원합니다. 10초마다 Windows에 저장된 로그인 정보의 변경 시각을 확인합니다. 변경을 감지하면 이전 계정의 잔량을 지우고 젬만 다시 조회합니다.
-- Google에서 프로젝트 정보를 제공하지 않거나 인증 갱신이 필요할 때는 기본 경로의 `agy.exe usage --json`을 창 없이 실행합니다. 일반 한도 조회 간격은 5분입니다.
+- **Codex** 한도를 조회할 때는 `auth.json`에 저장된 ChatGPT 로그인 정보를 읽습니다. API 키 결제액은 표시하지 않습니다.
+- **Claude Code** 한도를 조회할 때는 기존 `.credentials.json`을 읽고, 인증 갱신이 필요하면 해당 파일을 업데이트합니다. [Claude Code 인증 관련 안내](https://code.claude.com/docs/en/legal-and-compliance)를 참고하세요.
+- **Antigravity**는 통합 로그인과 기존 로그인을 모두 지원합니다. Quota는 10초마다 Windows에 저장된 로그인 정보의 변경 시각을 확인합니다. 변경을 감지하면 이전 계정의 잔량을 지우고 Antigravity 한도만 다시 조회합니다.
+  - Google에서 프로젝트 정보를 제공하지 않거나 인증 갱신이 필요할 때는 기본 경로의 `agy.exe usage --json`을 창 없이 실행합니다. 일반 한도 조회 간격은 5분입니다.
 - 위치, 설정, 마지막 조회 결과와 재시도 시각은 `%LOCALAPPDATA%\Quota`에 남습니다. Quota의 캐시에 인증 토큰을 저장하지 않습니다. 인증 파일이나 토큰을 GitHub에 올리지 마세요.
 
 삭제할 때는 위젯을 닫고 압축을 푼 폴더를 삭제하세요. 설정도 지우려면 `%LOCALAPPDATA%\Quota` 폴더를 삭제하세요.
