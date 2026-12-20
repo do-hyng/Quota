@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+
+if [ "$1" = "--pr-title" ]; then
+    title=$2
+    case "$title" in
+        *' (#'*')')
+            echo 'Leave the PR number out of the title. GitHub adds it on squash merge.' >&2
+            exit 1 ;;
+    esac
+else
+    title=$(git stripspace --strip-comments < "$1" | head -n 1)
+    # Git generates these subjects for temporary or history-management commits.
+    case "$title" in
+        "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+    esac
+fi
+
+if ! printf '%s\n' "$title" | grep -Eq '^(feat|fix|docs|refactor|test|chore|build|ci|perf|style|revert): [A-Za-z][ -~]*$'; then
+    echo 'Use a type and a short English title, e.g. fix: refresh quota after sign-in' >&2
+    echo 'See CONTRIBUTING.md for the supported types.' >&2
+    exit 1
+fi
