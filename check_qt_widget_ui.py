@@ -24,13 +24,14 @@ def verify_languages(widget, app):
         assert all(label.text() == getattr(strings, key) for key, label in dialog.translated.items())
         assert widget.tooltip_text('codex', '5h') == strings.waiting
         for result in widget.results.values():
-            result.windows = {'5h': module.WindowQuota(100, None, ''), 'weekly': module.WindowQuota(7, None, '')}
+            result.windows = {'5h': module.WindowQuota(99.7), 'weekly': module.WindowQuota(.4)}
         widget.results['gemini'].error = 'test'
         for percent in (80, 100, 120, 125, 160):
             widget.apply_size(percent)
             frame = widget.render_frame()
             balances = [(size, bold) for text, _, size, bold in widget.text_regions if text.endswith('%')]
             assert balances == [(13, True)] * 6, (code, percent, balances)
+            assert {'>99%', '<1%'} <= {label for label, *_ in widget.text_regions}
             left = round(module.CONTENT_WIDTH * widget.zoom * frame.devicePixelRatio())
             toolbar = frame.copy(left, 0, frame.width() - left, frame.height())
             assert toolbar == toolbars.setdefault(percent, toolbar), (code, percent)
@@ -66,7 +67,6 @@ def verify_languages(widget, app):
 
 
 def verify():
-    module.gemini_credential_version = lambda: 0
     app = QApplication.instance() or QApplication([])
     # On Windows Qt's offscreen plugin can start with only a square placeholder font.
     if app.platformName() == 'offscreen' and not QFontDatabase.families():
@@ -77,7 +77,6 @@ def verify():
     temporary = tempfile.TemporaryDirectory(prefix='quota-qt-check-')
     module.SETTINGS = Path(temporary.name) / 'settings.json'
     module.CACHE = Path(temporary.name) / 'cache.json'
-    module.credential_version = lambda: 0
     widget = module.Widget(start_timers=False)
     widget.setWindowOpacity(0)
     widget.tooltip_window.setWindowOpacity(0)
@@ -127,7 +126,8 @@ def verify():
                     widget.show_tooltip(key, period)
                     hours = index * 2 + column
                     expected = f'1일 {hours}시간 뒤 초기화' if hours else '1일 뒤 초기화'
-                    assert widget.tooltip_window.text() == expected
+                    stamp = time.strftime('%Y-%m-%d %H:%M', time.localtime(reset_base + hours * 3600))
+                    assert widget.tooltip_window.text() == expected + '\n' + stamp
                     tooltip = widget.tooltip_window
                     assert not tooltip.frameGeometry().intersects(widget.frameGeometry())
                     assert widget.work_area().contains(tooltip.frameGeometry())

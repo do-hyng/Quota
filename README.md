@@ -2,13 +2,13 @@
 
 **English** · [한국어](docs/README.ko.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-CN.md) · [繁體中文](docs/README.zh-TW.md) · [Español](docs/README.es.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Русский](docs/README.ru.md)
 
-Quota is a Windows widget that shows how much of your five-hour and weekly limits you have left in Codex, Claude Code, and Antigravity.
+Quota is a Windows widget that shows how much of your five-hour and weekly limits you have left in Codex, Claude Code, and Gemini via Antigravity.
 
 [**Download for Windows x64**](https://github.com/do-hyng/Quota/releases/latest/download/Quota-Windows-x64.zip) · [Release notes](https://github.com/do-hyng/Quota/releases) · [User guide](./USER_GUIDE.txt)
 
 ![Quota showing sample five-hour and weekly balances for all three services](assets/preview.png)
 
-The left column shows your five-hour limit and the right column shows your weekly limit. The numbers show **remaining quota**. For example, 82% means you have used 18%. Hover over a percentage to see how long until the limit resets.
+The left column shows your five-hour limit and the right column shows your weekly limit. The numbers show **remaining quota**. For example, 82% means you have used 18%. Hover over a percentage to see the countdown and reset time on your PC’s clock. Values between 0% and 1% show as `<1%`, and values between 99% and 100% show as `>99%`.
 
 ## Get started
 
@@ -30,20 +30,22 @@ After signing in, click **↻**. Signing in only through a browser or chat app m
 
 - Drag a service name to move the window. Use the pin control to keep the widget on top. Select the gear to adjust size, transparency, and language.
 - **Settings → Language** switches the interface immediately. Choose English (default), Korean, Japanese, Simplified Chinese, Traditional Chinese, Spanish, French, German, Brazilian Portuguese, or Russian. Quota remembers your choice. Korean keeps the short labels beside the service names. Other languages show Codex, Claude, and Antigravity in their service colors.
-- Quota refreshes every five minutes. Click **↻** or press **F5** to refresh manually. Requests for each service are at least 30 seconds apart and respect the service's retry limits.
+- Quota checks the services in parallel at startup and about every five minutes. Click **↻** or press **F5** to refresh manually. Requests for each service are at least 30 seconds apart and back off for up to five minutes after errors.
 - Right-click the widget to open the guide in your selected language. Releases v1.0.0 and v1.0.1 have a Korean-only interface and guide. Click **×** to quit. Opening Quota.exe again while it is running saves your settings and restarts the widget.
 
-**Missing a number?** A dash (`—`) means the service has no limit for that period or Quota is still waiting for data. A dimmed number next to `!` is the last known balance. Check the affected service's sign-in and subscription. The other services keep refreshing.
+**Missing a number?** A dash (`—`) means the limit is unavailable, expired or still loading. Some plans only report a weekly limit. An unknown reset time leaves the percentage visible. During a temporary failure Quota can dim an unexpired result for the same confirmed account. Hover over the dimmed percentage next to `!` to see when it was checked. Results over ten minutes old are discarded on failure.
 
-## Sign-in and local data
+## Official CLI requirements and privacy
 
-Quota is an unofficial Windows app. It requests account limits directly from each service without sending chat prompts. Changes to internal APIs, subscription terms, or sign-in storage can interrupt updates. Check each service's terms and your organization's policies before use.
+Install the official Windows CLIs separately. Keep them available on PATH and sign in through each CLI. Quota is unofficial. It requests quota reports only. It never starts a Codex thread, sends a chat task, modifies the status line, or estimates limits from tokens.
 
-- **Codex** uses the ChatGPT sign-in stored in `auth.json`. Quota does not display API key spending.
-- **Claude Code** uses the existing `.credentials.json` file. Quota updates the file when it renews authentication. See [Claude Code's authentication guidance](https://code.claude.com/docs/en/legal-and-compliance).
-- **Antigravity** supports both unified and legacy sign-ins. Every ten seconds, Quota checks the local Windows credential timestamp. When it changes, Quota clears the previous account's balance and refreshes only Antigravity.
-  - If Google returns no project or authentication needs renewal, Quota runs `agy.exe usage --json` from its default location without opening a terminal window. Regular quota checks still run every five minutes.
-- Quota stores window position, settings, recent results, and retry times in `%LOCALAPPDATA%\Quota`. Its cache excludes authentication tokens. Keep credential files and tokens out of GitHub.
+- **Codex** needs a ChatGPT sign-in and [App Server](https://developers.openai.com/codex/app-server/) with `codex app-server --stdio`. Quota reads the account and the default Codex rate limits.
+- **Claude Code** requires a subscription and `claude auth status --json`. The minimum version is 2.1.358. Only versions verified to handle [`/usage`](https://code.claude.com/docs/en/commands) locally in print mode are enabled (currently 2.1.358). Unverified versions are skipped. A response must confirm local execution, zero turns, zero API time, zero cost, zero tokens and no model usage. An unsafe response blocks that version across restarts. Only the session and all-model weekly limits are shown.
+- **Antigravity CLI** 1.5.22 or later needs a Google sign-in. Quota checks `agy login --status` and reads only the Gemini buckets from [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/). An API key alone is insufficient.
+
+The CLIs manage sign-in and renewal. Quota checks for account changes during refresh and drops prior balances on a detected change or sign-out. It keeps balances and account comparisons in memory only. The old results cache is ignored. Settings, instance control files, retry times and any blocked Claude versions stay in `%LOCALAPPDATA%\Quota`. Quota does not log CLI output. The CLIs have their own data policies.
+
+Before distributing a build, review [OpenAI terms](https://openai.com/policies/terms-of-use/), [Claude Code licensing and authentication](https://code.claude.com/docs/en/legal-and-compliance), [Antigravity terms](https://antigravity.google/terms/) and your organization’s policies. Verify permission for third-party automation, account types and branding. Recheck local command behavior after CLI updates.
 
 To uninstall, close Quota and delete the extracted folder. To remove saved settings as well, delete `%LOCALAPPDATA%\Quota`.
 

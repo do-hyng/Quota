@@ -16,9 +16,8 @@ from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
 
-from usage_sources import BASE, POLL_SECONDS, Usage, WindowQuota, fetch_all, gemini_credential_version
-from claude_auth import credential_version
-from widget_languages import LANGUAGES, language_code, reset_label
+from usage_sources import BASE, POLL_SECONDS, Usage, WindowQuota, fetch, percentage
+from widget_languages import LANGUAGES, language_code, reset_label, status_label
 
 BG, CARD, TEXT = '#FFFFFF', '#F4F7F6', '#24332F'
 MUTED, DIM, TRACK = '#5C6D67', '#798981', '#DEE6E2'
@@ -30,7 +29,7 @@ WIDTH, HEIGHT = 280, 115
 ROW_TOP, ROW_STEP, ROW_HEIGHT = 23, 29, 25
 QUOTA_LEFT, QUOTA_STEP, QUOTA_WIDTH = 96, 80, 50
 RENDER_SCALE = 3
-SETTINGS, CACHE = BASE / 'widget-settings.json', BASE / 'usage-cache.json'
+SETTINGS, CACHE = BASE / 'widget-settings.json', BASE / 'refresh-state.json'
 FOCUS, CLOSE = BASE / 'show.request', BASE / 'close.request'
 
 
@@ -38,7 +37,7 @@ def read_local(path):
     try:
         result = json.loads(path.read_text(encoding='utf-8'))
         return result if isinstance(result, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
@@ -59,7 +58,7 @@ def stamp(path):
 
 
 def bounded(value, default, lower, upper):
-    return max(lower, min(upper, value)) if isinstance(value, (int, float)) and math.isfinite(value) else default
+    return max(lower, min(upper, value)) if type(value) in (int, float) and -1e30 < value < 1e30 and math.isfinite(value) else default
 
 
 def try_lock(path):
@@ -85,7 +84,7 @@ def single_instance(restart=False):
         FOCUS.touch()
         return None
 
-    # The old widget saves its settings and finishes any login refresh before unlocking.
+    # The old widget saves its settings and stops all CLI queries before unlocking.
     CLOSE.touch()
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
@@ -240,6 +239,14 @@ class AppearanceDialog(QDialog):
         self.opacity_slider.setValue(7)
 
 
+def check_service(key, ticket, events, cancel):
+    def observed(identity):
+        events.put((key, ticket, identity, None))
+
+    result = fetch(key, cancel, observed)
+    events.put((key, ticket, result.identity, result))
+
+
 class Widget(QWidget):
     def __init__(self, start_timers=True):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool | Qt.WindowType.NoDropShadowWindowHint)
@@ -257,15 +264,14 @@ class Widget(QWidget):
         self.setFixedSize(round(WIDTH * self.zoom), round(HEIGHT * self.zoom))
         self.results = {key: Usage(key) for key, *_ in PROVIDERS}
         self.events = queue.Queue()
-        self.pending = set()
+        self.pending = {}
+        self.observed = {}
+        self.cancel = threading.Event()
         self.refreshing = False
         self.last_attempt = {key: 0.0 for key in self.results}
         self.next_refresh = {key: 0.0 for key in self.results}
         self.next_allowed = {key: 0.0 for key in self.results}
         self.failures = {key: 0 for key in self.results}
-        self.claude_auth_stamp = credential_version()
-        self.gemini_auth_stamp = gemini_credential_version()
-        self.next_gemini_check = time.monotonic() + 10
         self.workers = []
         self.focus_stamp, self.close_stamp = stamp(FOCUS), stamp(CLOSE)
         self.hover = None
@@ -335,38 +341,22 @@ class Widget(QWidget):
             set_attribute(int(self.winId()), 34, ctypes.byref(no_border), ctypes.sizeof(no_border))
 
     def load_cache(self):
-        for key, value in read_local(CACHE).items():
-            if key not in self.results or not isinstance(value, dict):
+        # Old balance caches are deliberately neither opened nor migrated.
+        now = time.time()
+        data = read_local(CACHE)
+        for key in self.results:
+            item = data.get(key)
+            if not isinstance(item, dict):
                 continue
-            try:
-                windows = {period: WindowQuota(**quota) for period, quota in value['windows'].items()
-                           if period in ('5h', 'weekly')}
-                checked = float(value['checked_at'])
-                for quota in windows.values():
-                    if quota.remaining is not None and (not math.isfinite(quota.remaining) or not 0 <= quota.remaining <= 100):
-                        raise ValueError('Invalid cached quota')
-                self.results[key] = Usage(key, windows, checked, value.get('error', ''))
-                self.last_attempt[key] = bounded(value.get('last_attempt'), 0, 0, float('inf'))
-                self.next_allowed[key] = bounded(value.get('next_allowed'), 0, 0, float('inf'))
-                self.next_refresh[key] = bounded(value.get('next_refresh'), checked + POLL_SECONDS, 0, float('inf'))
-                self.failures[key] = int(bounded(value.get('failures'), 0, 0, 10))
-                version = value.get('credential_version', 0)
-                if ((key == 'claude' and version and version != self.claude_auth_stamp) or
-                        (key == 'gemini' and (version != self.gemini_auth_stamp or (not version and checked)))):
-                    self.last_attempt[key] = self.next_allowed[key] = self.next_refresh[key] = 0
-                    self.failures[key] = 0
-                    self.results[key] = Usage(key, error='로그인 갱신 · 조회 대기')
-            except (KeyError, TypeError, ValueError):
-                continue
+            attempt = bounded(item.get('attempt'), 0, 0, now + 1)
+            until = bounded(item.get('until'), 0, 0, now + POLL_SECONDS + 1)
+            if attempt <= now and until <= now + POLL_SECONDS:
+                self.last_attempt[key] = attempt
+                self.next_allowed[key] = max(attempt + 30, until)
 
     def save_cache(self):
-        versions = {'claude': self.claude_auth_stamp, 'gemini': self.gemini_auth_stamp or 0}
-        save_local(CACHE, {key: {'windows': {p: vars(q) for p, q in item.windows.items()},
-                                'checked_at': item.checked_at, 'error': item.error,
-                                'last_attempt': self.last_attempt[key], 'next_allowed': self.next_allowed[key],
-                                'next_refresh': self.next_refresh[key], 'failures': self.failures[key],
-                                'credential_version': versions.get(key, 0)}
-                           for key, item in self.results.items() if item.checked_at or item.error})
+        save_local(CACHE, {key: {'attempt': self.last_attempt[key], 'until': self.next_allowed[key]}
+                           for key in self.results})
 
     @staticmethod
     def toolbar_buttons():
@@ -475,7 +465,7 @@ class Widget(QWidget):
         for index, (key, nick, name, color) in enumerate(PROVIDERS):
             y = ROW_TOP + index * ROW_STEP
             result = self.results[key]
-            stale = bool(result.error) or bool(result.checked_at and now - result.checked_at > POLL_SECONDS * 2)
+            stale = bool(result.error)
             self.rounded(painter, 7, y, CONTENT_WIDTH - 14, ROW_HEIGHT, 6, CARD)
             if self.language == 'ko':
                 self.text(painter, 14, y + 4, nick, 14, color, True)
@@ -488,7 +478,7 @@ class Widget(QWidget):
                 quota = result.windows.get(period, WindowQuota())
                 unavailable = quota.remaining is None or (quota.resets_at is not None and quota.resets_at <= now) or bool(quota.note and quota.remaining is not None)
                 x = QUOTA_LEFT + column * QUOTA_STEP
-                value = '—' if unavailable else f'{quota.remaining:.0f}%'
+                value = '—' if unavailable else percentage(quota.remaining)
                 self.text(painter, x + QUOTA_WIDTH, y + 1, value, 14 if unavailable else 13,
                           DIM if stale or unavailable else TEXT, True, 'ne')
                 self.rounded(painter, x, y + 20, QUOTA_WIDTH, 3, 1.5, TRACK)
@@ -567,10 +557,22 @@ class Widget(QWidget):
         self.tooltip_window.hide()
 
     def tooltip_text(self, provider, period):
-        quota = self.results[provider].windows.get(period)
-        if quota is None:
-            return self.strings.loading if provider in self.pending else self.strings.waiting
-        return reset_label(quota, time.time(), self.language)
+        result = self.results[provider]
+        quota = result.windows.get(period)
+        now = time.time()
+        if not quota or quota.remaining is None:
+            if result.error:
+                return status_label(self.language, provider, result.error)
+            if provider in self.pending:
+                return self.strings.loading
+            return self.strings.no_window if result.checked_at or quota else self.strings.waiting
+        text = reset_label(quota, now, self.language)
+        if quota.resets_at and quota.resets_at > now:
+            text += '\n' + time.strftime('%Y-%m-%d %H:%M', time.localtime(quota.resets_at))
+        if result.error and result.checked_at:
+            stamp = time.strftime('%Y-%m-%d %H:%M', time.localtime(result.checked_at))
+            text += '\n! ' + status_label(self.language, provider, 'previous').format(stamp)
+        return text
 
     def show_hover_tooltip(self):
         if not self.hover:
@@ -677,72 +679,79 @@ class Widget(QWidget):
                               'zoom': self.zoom, 'language': self.language})
 
     def refresh(self, automatic=False):
+        if self.cancel.is_set():
+            return
         now = time.time()
-        providers = tuple(key for key in self.results if key not in self.pending
-                          and now >= self.next_allowed[key] and now - self.last_attempt[key] >= 30
-                          and (not automatic or now >= self.next_refresh[key]))
+        providers = [key for key in self.results if key not in self.pending
+                     and now >= self.next_allowed[key] and now - self.last_attempt[key] >= 30
+                     and (not automatic or now >= self.next_refresh[key])]
         if not providers:
             return
-        self.pending.update(providers)
-        self.refreshing = True
+        self.workers = [w for w in self.workers if w.is_alive()]
         for key in providers:
+            ticket = self.pending[key] = object()
             self.last_attempt[key] = now
+            self.next_allowed[key] = now + 30
             self.next_refresh[key] = now + POLL_SECONDS
+            worker = threading.Thread(target=check_service, args=(key, ticket, self.events, self.cancel),
+                                      daemon=False, name='quota-' + key)
+            self.workers.append(worker)
+            worker.start()
+        self.save_cache()
+        self.refreshing = True
         self.invalidate()
-        self.workers = [worker for worker in self.workers if worker.is_alive()]
-        worker = threading.Thread(target=fetch_all, args=(self.events.put, providers),
-                                  daemon=False, name='quota-refresh')
-        self.workers.append(worker)
-        worker.start()
+
+    def receive(self, key, ticket, identity, result):
+        if self.cancel.is_set() or self.pending.get(key) is not ticket:
+            return False
+        previous = self.results[key]
+        same = identity is not None and identity == previous.identity
+        if result is None:  # CLI status arrived before the quotas.
+            self.observed[key] = identity
+            if not same:
+                self.results[key] = Usage(key)
+            return not same
+        del self.pending[key]
+        expected = self.observed.pop(key, identity)
+        if not result.error and (identity != expected or result.identity != expected):
+            result = Usage(key, error='changed')
+        now = time.time()
+        if result.error:
+            self.failures[key] = min(4, self.failures[key] + 1)
+            delay = min(POLL_SECONDS, 30 * 2 ** self.failures[key])
+            self.next_allowed[key] = self.next_refresh[key] = now + delay
+            if result.error == 'temporary' and same and 0 <= now - previous.checked_at < 2 * POLL_SECONDS:
+                result.windows = {p: q for p, q in previous.windows.items()
+                                  if q.resets_at is not None and q.resets_at > now}
+                if result.windows:
+                    result.checked_at = previous.checked_at
+        else:
+            self.failures[key] = 0
+            self.next_refresh[key] = now + POLL_SECONDS
+        self.results[key] = result
+        return True
 
     def tick(self):
+        if self.cancel.is_set():
+            return
         changed = False
         while True:
             try:
-                result = self.events.get_nowait()
+                event = self.events.get_nowait()
             except queue.Empty:
                 break
-            self.pending.discard(result.provider)
-            key = result.provider
-            if key == 'claude' and result.credential_version:
-                self.claude_auth_stamp = result.credential_version
-            if key == 'gemini':
-                # A CLI refresh may update the login itself.
-                if result.credential_version:
-                    self.gemini_auth_stamp = result.credential_version
-                self.next_gemini_check = 0
-            if result.error:
-                previous = self.results[key]
-                previous.error = result.error + (' · 이전 값' if previous.checked_at else '')
-                self.failures[key] = min(10, self.failures[key] + 1)
-                delay = result.retry_after or min(POLL_SECONDS, 30 * 2 ** self.failures[key])
-                self.next_allowed[key] = time.time() + result.retry_after
-                self.next_refresh[key] = time.time() + delay
-            else:
-                self.results[key] = result
-                self.failures[key] = 0
-                self.next_allowed[key] = 0
-                self.next_refresh[key] = result.checked_at + POLL_SECONDS
-            changed = True
-        self.refreshing = bool(self.pending)
-        current_auth = credential_version()
-        if current_auth and current_auth != self.claude_auth_stamp and 'claude' not in self.pending:
-            self.claude_auth_stamp = current_auth
-            self.last_attempt['claude'] = self.next_allowed['claude'] = self.next_refresh['claude'] = 0
-            self.failures['claude'] = 0
-            self.results['claude'] = Usage('claude', error='로그인 갱신 · 조회 대기')
-            changed = True
-        if 'gemini' not in self.pending and time.monotonic() >= self.next_gemini_check:
-            self.next_gemini_check = time.monotonic() + 10
-            current = gemini_credential_version()
-            if current is not None and current != self.gemini_auth_stamp:
-                self.gemini_auth_stamp = current
-                self.last_attempt['gemini'] = self.next_allowed['gemini'] = self.next_refresh['gemini'] = 0
-                self.failures['gemini'] = 0
-                self.results['gemini'] = Usage('gemini', error='로그인 변경 · 조회 대기')
+            if self.receive(*event):
                 changed = True
-        if changed:
-            self.save_cache()
+                if event[-1] is not None:
+                    self.save_cache()
+        self.refreshing = bool(self.pending)
+        now = time.time()
+        for result in self.results.values():
+            for period, quota in list(result.windows.items()):
+                if ((quota.resets_at is not None and quota.resets_at <= now)
+                        or (result.error and now - result.checked_at >= 2 * POLL_SECONDS)):
+                    del result.windows[period]
+                    changed = True
         if stamp(CLOSE) != self.close_stamp:
             self.close()
             return
@@ -766,6 +775,9 @@ class Widget(QWidget):
                 self.invalidate()
 
     def closeEvent(self, event):
+        self.cancel.set()
+        self.pending.clear()
+        self.observed.clear()
         self.poll_timer.stop()
         self.hide_tooltip()
         if self.settings_dialog is not None:
@@ -795,7 +807,7 @@ def main():
     try:
         app.exec()
     finally:
-        # Finish a possible single-use token rotation before releasing the instance lock.
+        widget.cancel.set()
         for worker in widget.workers:
             worker.join()
         lock.close()

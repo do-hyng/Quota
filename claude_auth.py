@@ -1,229 +1,176 @@
-"""Renew Claude's existing local login under Claude Code's own refresh locks."""
-from __future__ import annotations
-
-from contextlib import contextmanager
-import ctypes
-import json
-import math
-import os
-from pathlib import Path
-import tempfile
-import threading
+"""Claude Code status and the verified local /usage command only."""
+import re
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from PySide6.QtCore import QDate, QDateTime, QTime, QTimeZone
+
+from cli_process import BASE, CheckError, document
+
+MINIMUM = (2, 1, 358)
+# The public flags alone don't guarantee that print mode handles /usage locally.
+# Add releases only after verifying local handling and the zero-usage contract.
+VERIFIED = {(2, 1, 358)}
+ARGS = ['-p', '/usage', '--output-format', 'json', '--no-session-persistence',
+        '--safe-mode', '--strict-mcp-config', '--setting-sources', '', '--no-chrome',
+        '--tools', '', '--permission-prompts', 'none', '--max-turns', '0']
+_blocked = set()
 
 
-PROFILE = Path(os.environ.get('USERPROFILE', str(Path.home())))
-CONFIG = Path(os.environ.get('CLAUDE_SECURESTORAGE_CONFIG_DIR') or
-              os.environ.get('CLAUDE_CONFIG_DIR') or PROFILE / '.claude')
-CREDENTIALS = CONFIG / '.credentials.json'
-# Public OAuth client and issuer used by the installed Claude Code 2.1.345.
-TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
-CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
-REFRESH_EARLY_SECONDS = 600
+def version(client):
+    code, text = client.capture(['--version'])
+    match = re.fullmatch(r'(\d{1,5})\.(\d{1,5})\.(\d{1,5}) \(Claude Code\)', text.strip())
+    if code or not match:
+        raise CheckError('unsupported')
+    number = tuple(map(int, match.groups()))
+    if number < MINIMUM or number not in VERIFIED:
+        raise CheckError('unsupported')
+    marker = BASE / ('blocked-claude-' + '.'.join(map(str, number)))
+    if marker in _blocked or marker.exists():
+        raise CheckError('blocked')
+    return marker
 
 
-class ClaudeAuthError(Exception):
-    def __init__(self, message, retry_after=60):
-        super().__init__(message)
-        self.retry_after = retry_after
+def status(client):
+    code, raw = client.capture(['auth', 'status', '--json'])
+    if code == 1:
+        raise CheckError('login')
+    if code:
+        raise CheckError('temporary')
+    data = document(raw)
+    if (data.get('loggedIn') is not True or data.get('authMethod') != 'claude.ai'
+            or data.get('apiProvider') != 'firstParty'
+            or data.get('subscriptionType') not in ('pro', 'max', 'ultra', 'team', 'enterprise')):
+        raise CheckError('login')
+    return data.get('email'), data.get('orgId')
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def credential_version():
-    try:
-        return CREDENTIALS.stat().st_mtime_ns
-    except OSError:
-        return 0
-
-
-def read_credentials():
-    try:
-        data = json.loads(CREDENTIALS.read_text(encoding='utf-8-sig'))
-        if not isinstance(data, dict) or not isinstance(data.get('claudeAiOauth'), dict):
-            raise ValueError()
-        return data
-    except (OSError, ValueError):
-        raise ClaudeAuthError('Claude Code 로그인 확인 필요', 300) from None
-
-
-def fresh(oauth, now):
-    expiry = oauth.get('expiresAt')
-    return bool(oauth.get('accessToken')) and isinstance(expiry, (int, float)) and \
-        math.isfinite(expiry) and expiry / 1000 > now + REFRESH_EARLY_SECONDS
-
-
-def process_alive(pid):
-    if not isinstance(pid, int) or pid <= 0:
-        return True
-    if os.name == 'nt':
-        from ctypes import wintypes
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel.OpenProcess(0x1000, False, pid)
-        if handle:
-            kernel.CloseHandle(handle)
-            return True
-        return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: no such PID.
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
+def local_only(data):
+    usage = data.get('usage')
+    if not isinstance(usage, dict):
         return False
-    except PermissionError:
-        return True
+    counters = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
+    if not all(type(usage.get(k)) is int and usage[k] == 0 for k in counters):
+        return False
+
+    def zero_tokens(obj):
+        if isinstance(obj, dict):
+            return all((type(v) is int and v == 0 if k.endswith('_tokens') else zero_tokens(v))
+                       for k, v in obj.items())
+        return not isinstance(obj, list) or all(map(zero_tokens, obj))
+
+    return (data.get('type') == 'result' and data.get('local_command') == 'usage'
+            and data.get('modelUsage') == {} and zero_tokens(usage)
+            and all(type(data.get(k)) in (int, float) and data[k] == 0
+                    for k in ('num_turns', 'duration_api_ms', 'total_cost_usd')))
 
 
-def lock_identity(path):
-    info = path.stat()
-    return [info.st_dev, info.st_ino, getattr(info, 'st_birthtime_ns', 0)]
-
-
-@contextmanager
-def credential_locks():
-    config = CREDENTIALS.parent.resolve()
-    paths = [config / '.oauth_refresh.lock', config.with_name(config.name + '.lock'),
-             config / '.storage-write.lock']
-    held = []
-    stopped = threading.Event()
-    heartbeat = None
-
-    def touch_locks():
-        while not stopped.wait(5):
-            for path, identity, _ in held:
-                try:
-                    if lock_identity(path) == identity:
-                        os.utime(path, None)
-                except OSError:
-                    pass
-
+def query(client, marker):
+    code, raw = client.capture(ARGS, 13)
+    if code and not raw.strip():
+        raise CheckError('temporary')
     try:
-        for path in paths:
-            owner = path.with_name(path.name + '.limit-widget-owner.json')
-            # Recover only locks created by a dead instance of this widget.
-            # Never steal Claude Code's locks based on elapsed time alone.
-            if owner.is_file():
-                try:
-                    record = json.loads(owner.read_text(encoding='utf-8'))
-                    if not process_alive(record.get('pid')):
-                        if path.is_dir() and lock_identity(path) == record.get('identity'):
-                            path.rmdir()
-                        owner.unlink()
-                except (OSError, ValueError, AttributeError):
-                    pass
-            try:
-                path.mkdir()
-            except FileExistsError:
-                raise ClaudeAuthError('Claude 인증 갱신 대기', 60) from None
-            identity = lock_identity(path)
-            held.append((path, identity, owner))
-            owner.write_text(json.dumps({'pid': os.getpid(), 'identity': identity}), encoding='utf-8')
-        heartbeat = threading.Thread(target=touch_locks, daemon=True, name='claude-auth-lock')
-        heartbeat.start()
-        yield
-    finally:
-        stopped.set()
-        if heartbeat:
-            heartbeat.join(timeout=1)
-        for path, identity, owner in reversed(held):
-            try:
-                if lock_identity(path) == identity:
-                    path.rmdir()
-                    owner.unlink(missing_ok=True)
-            except OSError:
-                pass
+        data = document(raw)
+        safe = local_only(data)
+    except (CheckError, RecursionError):
+        # A mixed or malformed result cannot rule out a model invocation.
+        safe = False
+    if not safe:
+        _blocked.add(marker)
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        except OSError:
+            pass  # The in-memory block still applies.
+        raise CheckError('blocked')
+    if code or data.get('subtype') != 'success' or data.get('is_error') is not False:
+        raise CheckError('temporary')
+    text = data.get('result')
+    if not isinstance(text, str):
+        raise CheckError('invalid')
+    return text
 
 
-def exchange_refresh_token(refresh_token):
-    payload = json.dumps({'grant_type': 'refresh_token', 'refresh_token': refresh_token,
-                          'client_id': CLIENT_ID}).encode('utf-8')
-    request = Request(TOKEN_URL, data=payload, method='POST', headers={
-        'Content-Type': 'application/json', 'Accept': 'application/json',
-        'User-Agent': 'claude-code-quota-widget/1.0',
-    })
-    try:
-        with build_opener(NoRedirect()).open(request, timeout=20) as response:
-            return json.load(response)
-    except HTTPError as error:
-        if error.code in (400, 401, 403):
-            raise ClaudeAuthError('Claude 재로그인 필요', 300) from None
-        if error.code == 429:
-            delay = error.headers.get('Retry-After', '')
-            raise ClaudeAuthError('Claude 인증 갱신 잠시 대기', max(60, int(delay) if delay.isdigit() else 900)) from None
-        raise ClaudeAuthError('Claude 인증 서버 재시도 대기', 60) from None
-    except (URLError, OSError, ValueError):
-        raise ClaudeAuthError('Claude 인증 연결 재시도 대기', 60) from None
+_MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
+_CLOCK = re.compile(
+    r'(?:(?:(?P<month>[a-z]{3}) (?P<day>\d{1,2})(?:,? (?P<year>\d{4}))?|(?P<when>tomorrow|today)),? )?'
+    r'(?:at )?(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ampm>am|pm)?'
+    r'(?: \((?P<zone>[A-Za-z0-9_+./-]{1,80})\))?', re.I)
+_RELATIVE = re.compile(r'in\s+(?:(\d{1,2})\s*d(?:ays?)?\s*)?(?:(\d{1,3})\s*h(?:ours?)?\s*)?'
+                       r'(?:(\d{1,3})\s*m(?:in(?:ute)?s?)?)?', re.I)
 
 
-def write_credentials(data):
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=CREDENTIALS.parent,
-                                         prefix='.credentials.widget-', suffix='.tmp', delete=False) as handle:
-            temporary = Path(handle.name)
-            json.dump(data, handle, ensure_ascii=False, separators=(',', ':'))
-            handle.flush()
-            os.fsync(handle.fileno())
-        if os.name == 'nt':
-            # ReplaceFile preserves the existing credential file's Windows ACL.
-            from ctypes import wintypes
-            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-            replace = kernel.ReplaceFileW
-            replace.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
-                                wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
-            replace.restype = wintypes.BOOL
-            if not replace(str(CREDENTIALS), str(temporary), None, 0, None, None):
-                raise OSError(ctypes.get_last_error(), 'Credential save failed')
-        else:
-            os.chmod(temporary, CREDENTIALS.stat().st_mode & 0o777)
-            temporary.replace(CREDENTIALS)
-    except OSError:
-        raise ClaudeAuthError('Claude 인증 저장 확인 필요', 300) from None
-    finally:
-        if temporary:
-            temporary.unlink(missing_ok=True)
+def reset_time(text, now, window):
+    limit = 18000 if window == '5h' else 604800
+    relative = _RELATIVE.fullmatch(text)
+    if relative:
+        d, h, m = (int(x or 0) for x in relative.groups())
+        offset = ((24 * d + h) * 60 + m) * 60
+        return now + offset if 0 < offset <= limit else None
+    match = _CLOCK.fullmatch(text)
+    if not match or not (match['m'] or match['ampm']):
+        return None
+    zone = match['zone']
+    if zone and '/' not in zone and zone not in ('UTC', 'GMT'):
+        return None
+    tz = QTimeZone(zone.encode('ascii')) if zone else QTimeZone.systemTimeZone()
+    hour = int(match['h'])
+    if match['ampm']:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + 12 * (match['ampm'].lower() == 'pm')
+    clock = QTime(hour, int(match['m'] or 0))
+    if not tz.isValid() or not clock.isValid():
+        return None
+    today = QDateTime.fromSecsSinceEpoch(int(now), tz).date()
+    if match['month']:
+        month = match['month'].lower()
+        if month not in _MONTHS:
+            return None
+        years = [int(match['year'])] if match['year'] else range(today.year() - 1, today.year() + 2)
+        dates = [QDate(y, _MONTHS.index(month) + 1, int(match['day'])) for y in years]
+    elif match['when']:
+        dates = [today.addDays(int(match['when'].lower() == 'tomorrow'))]
+    else:
+        dates = [today, today.addDays(1)]
+    for date in dates:
+        wall = QDateTime(date, clock, tz, QDateTime.TransitionResolution.Reject)
+        if wall.isValid():
+            epoch = wall.toSecsSinceEpoch()
+            if match['month'] or match['when']:
+                if match['year'] and epoch <= now:
+                    return epoch
+                if -604800 <= epoch - now <= limit + 60:
+                    return epoch
+            elif 0 <= epoch - now <= min(86400, limit + 60):
+                return epoch
+    return None
 
 
-def access_token(force=False):
-    initial = read_credentials()['claudeAiOauth']
-    if not force and fresh(initial, time.time()):
-        return initial['accessToken']
-    with credential_locks():
-        data = read_credentials()
-        oauth = data['claudeAiOauth']
-        if fresh(oauth, time.time()) and (not force or oauth != initial):
-            return oauth['accessToken']
-        refresh = oauth.get('refreshToken')
-        if not isinstance(refresh, str) or not refresh:
-            raise ClaudeAuthError('Claude 재로그인 필요', 300)
-        response = exchange_refresh_token(refresh)
-        token, seconds = response.get('access_token'), response.get('expires_in')
-        renewed = response.get('refresh_token', refresh)
-        if not isinstance(token, str) or not token or not isinstance(renewed, str) or not renewed or \
-                not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds <= 0:
-            raise ClaudeAuthError('Claude 인증 갱신 응답 확인 필요', 300)
-        latest = read_credentials()
-        if latest['claudeAiOauth'] != oauth:
-            # A non-cooperating client/login changed the account while we waited.
-            if fresh(latest['claudeAiOauth'], time.time()):
-                return latest['claudeAiOauth']['accessToken']
-            raise ClaudeAuthError('Claude 로그인 변경 확인 중', 30)
-        now_ms = int(time.time() * 1000)
-        updated = {**oauth, 'accessToken': token, 'refreshToken': renewed,
-                   'expiresAt': now_ms + int(seconds * 1000)}
-        scope = response.get('scope')
-        if isinstance(scope, str) and scope:
-            updated['scopes'] = scope.split()
-        refresh_seconds = response.get('refresh_token_expires_in')
-        if isinstance(refresh_seconds, (int, float)) and math.isfinite(refresh_seconds) and refresh_seconds > 0:
-            updated['refreshTokenExpiresAt'] = now_ms + int(refresh_seconds * 1000)
-        latest['claudeAiOauth'] = updated
-        write_credentials(latest)
-        return token
+def windows(text, now=None):
+    now = time.time() if now is None else now
+    lines = [' '.join(s.split()) for s in text.splitlines() if s.strip()]
+    found = {}
+    for i, line in enumerate(lines):
+        if line.lower().startswith(("what's contributing", "what’s contributing", 'extra usage',
+                                    'usage credits', 'last 24h', 'session cost', 'conversations')):
+            break
+        # /usage can return cached bars marked "as of" during rate limiting.
+        if re.search(r'\bas of\b', line, re.I):
+            raise CheckError('temporary')
+        heading = re.match(r'^Current (session|week \(all models\))(?=:|\s|$):?\s*', line, re.I)
+        if not heading:
+            continue
+        key = '5h' if heading[1].lower() == 'session' else 'weekly'
+        value = line[heading.end():]
+        if not value and i + 1 < len(lines):
+            i += 1
+            value = lines[i]
+        used = re.match(r'^(\d{1,3}(?:\.\d+)?)%\s+used\b', value, re.I)
+        if not used or float(used[1]) > 100:
+            continue
+        if i + 1 < len(lines) and lines[i + 1].lower().startswith('resets '):
+            value += ' ' + lines[i + 1]
+        reset = re.search(r'\bresets\s+(.+)$', value, re.I)
+        when = reset_time(reset[1], now, key) if reset else None
+        found.setdefault(key, (100 - float(used[1]), when))
+    return found

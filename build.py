@@ -46,8 +46,6 @@ def build():
         stage = Path(work)
         subprocess.run([
             sys.executable, '-m', 'PyInstaller', '--windowed', '--onedir', '--noupx',
-            # CredRead imports this module dynamically to decode the LastWritten field.
-            '--hidden-import', 'win32timezone',
             '--name', 'Quota', '--icon', str(ROOT / 'assets/Quota.ico'),
             '--add-data', str(ROOT / 'assets/Quota.ico') + ';assets',
             '--distpath', str(stage), '--workpath', str(stage / 'work'),

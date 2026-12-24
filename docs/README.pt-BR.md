@@ -33,9 +33,10 @@ Depois de fazer login, clique em **↻**. Entrar apenas pelo site ou pelo aplica
 
 ## Login e atualizações
 
-O Quota é um aplicativo não oficial. Ele consulta os limites diretamente em cada serviço sem enviar mensagens aos modelos. Mudanças no login ou nas APIs internas podem interromper as consultas.
+O Quota é um widget não oficial. Instale as CLIs oficiais para Windows separadamente e adicione-as ao PATH. Cada CLI cuida do login e da renovação da sessão. O Quota não envia mensagens nem tarefas e não altera a barra de status.
 
-- Para o Codex, o Quota usa o login do ChatGPT salvo em `auth.json`. Ao renovar as credenciais do Claude Code, ele atualiza o arquivo `.credentials.json`.
-- A cada dez segundos, o Quota verifica se as credenciais do Antigravity mudaram no Windows. Quando você troca de conta, ele descarta o saldo anterior e atualiza apenas o Antigravity. Se for preciso renovar o login ou se o Google não retornar um projeto, o Quota executa `agy usage` em segundo plano.
+O Codex exige uma conta do ChatGPT e suporte a `codex app-server --stdio`. No Claude Code, `claude auth status --json` verifica a assinatura. A partir da versão 2.1.358, só são aceitas versões em que a execução local de `/usage` foi verificada (por enquanto, a 2.1.358). Se houver indícios de chamada ao modelo, as consultas com essa versão serão bloqueadas. Com a CLI do Antigravity 1.5.22 ou posterior, só aparecem as cotas do Gemini retornadas por `agy usage --json`.
 
-Para atualizar, feche o Quota, extraia a nova versão em outra pasta e ajuste os atalhos. As configurações e os últimos resultados ficam em `%LOCALAPPDATA%\Quota`. O cache não armazena tokens de autenticação. Para desinstalar, feche o widget e exclua a pasta do programa. Se quiser apagar as configurações, exclua também a pasta de dados.
+Ao iniciar, o Quota consulta os serviços em paralelo. Passe o mouse sobre o percentual para ver o horário local da próxima renovação. Valores vencidos aparecem como `—`. Se o horário for incerto, aparece apenas o percentual. Em caso de falha temporária, só permanecem os valores válidos da mesma conta confirmada. Passe o mouse sobre o número esmaecido para ver o horário da consulta. Ao detectar uma troca de conta ou o fim da sessão, o Quota descarta os dados anteriores.
+
+Os saldos ficam apenas na memória e o cache antigo é ignorado. As configurações, os intervalos entre tentativas, o estado de execução e as versões bloqueadas ficam em `%LOCALAPPDATA%\Quota`. Para atualizar, feche o Quota, extraia o ZIP em uma nova pasta e ajuste os atalhos. Para desinstalar, feche o Quota e exclua a pasta do programa.
