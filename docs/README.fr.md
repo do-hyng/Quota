@@ -33,9 +33,10 @@ Une fois la connexion établie, cliquez sur **↻**. Une connexion au site ou à
 
 ## Connexion et mises à jour
 
-Quota est une application non officielle. Elle interroge directement chaque service sans envoyer de message aux modèles. Une modification de la procédure de connexion ou des API internes peut interrompre la récupération des données.
+Quota est un widget non officiel. Installez séparément les CLI officielles pour Windows et ajoutez-les au PATH. Chaque CLI gère la connexion et le renouvellement de la session. Quota n’envoie ni message ni tâche et ne modifie pas la barre d’état.
 
-- Pour Codex, Quota utilise la session ChatGPT enregistrée dans `auth.json`. Lors du renouvellement des identifiants de Claude Code, elle met à jour `.credentials.json`.
-- Toutes les dix secondes, Quota vérifie si les identifiants Antigravity ont changé dans Windows. Si vous changez de compte, seule la valeur d’Antigravity est effacée puis actualisée. Si la session doit être renouvelée ou si Google ne renvoie aucun projet, Quota lance `agy usage` en arrière-plan.
+Codex nécessite un compte ChatGPT et la prise en charge de `codex app-server --stdio`. Pour Claude Code, `claude auth status --json` vérifie l’abonnement. À partir de la version 2.1.358, seules les versions pour lesquelles l’exécution locale de `/usage` a été vérifiée sont acceptées (actuellement la 2.1.358). Tout signe d’appel à un modèle bloque les consultations avec cette version. Avec Antigravity CLI 1.5.22 ou ultérieure, seuls les quotas Gemini renvoyés par `agy usage --json` sont affichés.
 
-Pour installer une mise à jour, fermez Quota, extrayez la nouvelle version dans un autre dossier et mettez vos raccourcis à jour. Les réglages et les dernières valeurs restent dans `%LOCALAPPDATA%\Quota`. Le cache ne contient aucun jeton d’authentification. Pour désinstaller Quota, fermez le widget et supprimez le dossier du programme. Supprimez aussi le dossier de données pour effacer les réglages.
+Au démarrage, les services sont interrogés en parallèle. Survolez un pourcentage pour voir l’heure locale de la prochaine réinitialisation. Un quota expiré s’affiche sous la forme `—`. Si l’heure est incertaine, seul le pourcentage s’affiche. En cas d’erreur temporaire, seules les valeurs encore valides du même compte vérifié sont conservées. Survolez le chiffre grisé pour voir l’heure du dernier relevé. Les anciennes valeurs sont effacées dès qu’une déconnexion ou un changement de compte est détecté.
+
+Les soldes restent en mémoire et l’ancien cache est ignoré. Les réglages, délais de nouvelle tentative, informations d’exécution et versions bloquées sont enregistrés dans `%LOCALAPPDATA%\Quota`. Pour mettre à jour Quota, fermez-le, extrayez le ZIP dans un nouveau dossier et modifiez les raccourcis. Pour le désinstaller, fermez-le et supprimez le dossier du programme.

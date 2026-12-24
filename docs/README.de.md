@@ -33,9 +33,10 @@ Klicke nach der Anmeldung auf **↻**. Die Anmeldung im Browser oder in der Chat
 
 ## Anmeldung und Updates
 
-Quota ist eine inoffizielle App. Sie fragt die Kontingente direkt bei den Diensten ab und sendet keine Nachrichten an die Modelle. Änderungen am Anmeldeverfahren oder an internen Schnittstellen können den Abruf unterbrechen.
+Quota ist ein inoffizielles Widget. Installiere die offiziellen Windows-CLIs separat und füge sie zum PATH hinzu. Sie übernehmen die Anmeldung und die Erneuerung der Sitzung. Quota sendet keine Chatnachrichten oder Aufgaben und ändert die Statuszeile nicht.
 
-- Für Codex nutzt Quota die in `auth.json` gespeicherte ChatGPT-Anmeldung. Beim Erneuern der Anmeldedaten von Claude Code aktualisiert Quota die Datei `.credentials.json`.
-- Alle zehn Sekunden prüft Quota, ob sich die in Windows gespeicherten Antigravity-Anmeldedaten geändert haben. Nach einem Kontowechsel verwirft Quota die alten Werte und ruft nur die Daten für Antigravity neu ab. Wenn die Anmeldung erneuert werden muss oder Google kein Projekt zurückgibt, läuft `agy usage` im Hintergrund.
+Für Codex brauchst du ein ChatGPT-Konto und `codex app-server --stdio`. Bei Claude Code prüft `claude auth status --json` die Anmeldung mit einem Abo. Ab Version 2.1.358 werden nur Versionen unterstützt, bei denen die lokale Ausführung von `/usage` geprüft wurde (derzeit 2.1.358). Bei Anzeichen eines Modellaufrufs sperrt Quota die Version für weitere Abfragen. Ab Antigravity CLI 1.5.22 zeigt Quota aus `agy usage --json` nur die Gemini-Kontingente an.
 
-Für ein Update schließt du Quota, entpackst die neue Version in einen neuen Ordner und passt deine Verknüpfungen an. Einstellungen und letzte Werte bleiben unter `%LOCALAPPDATA%\Quota` erhalten. Der Cache enthält keine Anmeldetokens. Zum Deinstallieren schließt du Quota und löschst den Programmordner. Wenn du auch die Einstellungen entfernen möchtest, lösche zusätzlich den Datenordner.
+Beim Start werden alle Dienste parallel abgefragt. Wenn du den Mauszeiger über einen Wert bewegst, siehst du die lokale Uhrzeit der nächsten Zurücksetzung. Abgelaufene Werte erscheinen als `—`. Ist die Uhrzeit unklar, bleibt die Prozentangabe sichtbar. Bei vorübergehenden Fehlern bleiben nur gültige Werte desselben bestätigten Kontos sichtbar. Bei grauen Werten zeigt der Tooltip den letzten Abruf an. Erkennt Quota beim Aktualisieren eine Abmeldung oder einen Kontowechsel, verwirft es die bisherigen Werte.
+
+Kontingente bleiben nur im Arbeitsspeicher. Alte Cachedateien werden ignoriert. Einstellungen, Wartezeiten, Betriebsstatus und gesperrte Versionen liegen in `%LOCALAPPDATA%\Quota`. Zum Aktualisieren beendest du Quota, entpackst die neue Version in einen neuen Ordner und passt die Verknüpfungen an. Zum Deinstallieren schließt du Quota und löschst den Programmordner.

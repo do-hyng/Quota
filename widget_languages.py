@@ -120,7 +120,7 @@ def language_code(value):
 def reset_label(quota, now, language='en'):
     strings = LANGUAGES[language]
     if quota.note:
-        # Older caches and the service adapters store Korean status strings.
+        # Translate optional display notes for all locales.
         return {'별도 표시 없음': strings.no_window, '수치 제공 안 됨': strings.no_value,
                 '이용 제한 · CLI에서 확인': strings.restricted,
                 '조회 중': strings.loading, '조회 대기': strings.waiting}.get(quota.note, strings.no_value)
@@ -144,3 +144,26 @@ def reset_label(quota, now, language='en'):
     else:
         return strings.under_minute
     return strings.reset.format(strings.separator.join(parts))
+
+
+# Never interpolate free-form CLI output.
+_STATUS = {
+    'en': ('Sign in via {}', 'Install {}', 'Unsupported CLI version', 'Local check disabled', 'Last checked {}', 'Account changed'),
+    'ko': ('공식 CLI에서 로그인 · {}', '{} 설치 필요', '지원되지 않는 CLI 버전', '로컬 조회 중단', '이전 조회 {}', '계정 변경됨'),
+    'ja': ('{} でログイン', '{} をインストール', '未対応の CLI バージョン', 'ローカル確認を停止しました', '前回の取得 {}', 'アカウントが変わりました'),
+    'zh-CN': ('请用 {} 登录', '请安装 {}', '不支持此 CLI 版本', '已停止本地查询', '上次查询 {}', '账号已切换'),
+    'zh-TW': ('請使用 {} 登入', '請安裝 {}', '不支援此 CLI 版本', '已停止本機查詢', '上次查詢 {}', '帳號已切換'),
+    'es': ('Inicia sesión con {}', 'Instala {}', 'Versión de CLI no compatible', 'Consulta local desactivada', 'Última consulta {}', 'La cuenta ha cambiado'),
+    'fr': ('Connexion via {}', 'Installez {}', 'Version de la CLI incompatible', 'Vérification locale désactivée', 'Dernière vérification {}', 'Compte modifié'),
+    'de': ('Anmelden mit {}', '{} installieren', 'CLI-Version nicht unterstützt', 'Lokale Abfrage deaktiviert', 'Zuletzt geprüft {}', 'Konto gewechselt'),
+    'pt-BR': ('Entre com {}', 'Instale {}', 'Versão da CLI incompatível', 'Consulta local desativada', 'Última consulta {}', 'Conta alterada'),
+    'ru': ('Войдите через {}', 'Установите {}', 'Версия CLI не поддерживается', 'Локальная проверка отключена', 'Последняя проверка {}', 'Аккаунт изменён'),
+}
+
+
+def status_label(language, provider, code):
+    login, install, unsupported, blocked, previous, changed = _STATUS[language]
+    command = {'codex': 'codex login', 'claude': 'claude auth login', 'gemini': 'agy login'}[provider]
+    return {'login': login.format(command), 'missing': install.format(command.split()[0]),
+            'unsupported': unsupported, 'blocked': blocked, 'previous': previous,
+            'changed': changed}.get(code, LANGUAGES[language].no_value)

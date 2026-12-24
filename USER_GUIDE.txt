@@ -33,9 +33,15 @@ still use 70% of that allowance.
    https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli
    agy login
    Sign in with your Google account. Run agy usage to check your balance.
-   Quota checks for local sign-in changes every ten seconds. Switching
-   accounts refreshes only Antigravity. If the new balance does not appear,
-   run agy login --status to check which account is active.
+   Use Antigravity CLI 1.5.22 or later. Only the Gemini limits from
+   agy usage --json are shown. Check sign-in with agy login --status.
+
+   Install the official Windows CLIs separately and keep them on PATH.
+   Codex must support codex app-server --stdio. Claude Code needs a
+   subscription and claude auth status --json. The minimum version is
+   2.1.358. Only versions verified to run /usage locally in print mode
+   are enabled (currently 2.1.358). Other versions are skipped. Any
+   indication of model use blocks that version across restarts.
 
    Click the refresh arrow in Quota. If you just refreshed, wait at least
    30 seconds before trying again. A web or chat app login alone may be
@@ -44,7 +50,9 @@ still use 70% of that allowance.
 3. Read and adjust the widget
 
    The left column shows the five-hour limit and the right shows the
-   weekly limit. Hover over a percentage to see the time until reset.
+   weekly limit. Hover over a percentage to see the countdown and
+   local reset time. <1% and >99% distinguish small fractions from 0%
+   and 100%.
    Drag a service name to move the widget. The pin control keeps it on
    top. Open Settings to adjust size and transparency.
 
@@ -54,27 +62,30 @@ still use 70% of that allowance.
    and persist after you quit. Hover over the pin or gear for a description
    in your language. Korean adds short labels beside the service names.
 
-   Quota refreshes every five minutes. Click the refresh arrow or press F5
+   Quota checks all services in parallel at startup and about every five
+   minutes. Failed checks back off for up to five minutes. Press F5
    to refresh manually. Click the close button to quit. Opening Quota.exe
    again while it is running restarts the widget.
 
 4. Troubleshoot missing values
 
-   A dash means that the service has no limit for that period or Quota has
-   not received a value yet. An exclamation mark indicates a delayed or
-   failed request. A dimmed value is the previous result.
-   Check your sign-in and subscription, then wait for the next refresh.
-   The other services keep working independently.
+   A dash means a limit is missing, expired or still loading. Some plans
+   only report a weekly value. An unknown reset time leaves the balance
+   visible. During a temporary error, a dimmed number beside ! is an
+   unexpired result for the same confirmed account, less than ten minutes
+   old. Hover over it for the last check time. Refresh after switching
+   accounts. Quota drops previous values when it detects a change or logout.
 
 5. Local data and removal
 
-   Quota is unofficial. It uses existing sign-ins to request usage data
-   directly from each service without sending chat prompts. It updates
-   the Claude Code credentials file when renewing authentication. It runs
-   agy usage when Antigravity needs to renew authentication or Google
-   returns no project.
+   Quota is unofficial. The CLIs handle authentication and renewal. Quota
+   queries limits without sending chat tasks or changing your status line.
+   It keeps balances and account comparisons in memory and ignores older
+   balance caches. Quota does not log CLI output. The CLIs have their own
+   data policies. Check your service and organization terms before use.
 
-   Quota stores settings and recent balances in %LOCALAPPDATA%\Quota.
+   Settings, retry times, instance control files and blocked Claude versions
+   are stored in %LOCALAPPDATA%\Quota.
    To uninstall, close Quota and delete the extracted folder. Delete the
    local data folder as well if you want to remove saved settings.
 

@@ -1,183 +1,194 @@
+import contextlib
+import io
 import json
-import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from usage_sources import UsageError, parse_antigravity, parse_claude, parse_codex
-import usage_sources as source
+import claude_auth
+import cli_process
+from cli_process import CheckError, Client
+from test_claude_auth import ZERO
+from usage_sources import fetch, parse_antigravity, parse_codex, percentage
 
 
-class QuotaParsingTests(unittest.TestCase):
-    def test_codex_weekly_primary_is_not_mislabeled_as_five_hours(self):
-        result = parse_codex({'rate_limit': {'primary_window': {
-            'used_percent': 17, 'limit_window_seconds': 604800, 'reset_at': 1800000000},
-            'secondary_window': None}}, now=1790000000)
-        self.assertIsNone(result.windows['5h'].remaining)
-        self.assertEqual(result.windows['weekly'].remaining, 83)
+class ParsingTests(unittest.TestCase):
+    def test_weekly_primary_and_deduplication(self):
+        week = {'windowDurationMins': 10080, 'usedPercent': 17, 'resetsAt': 2000}
+        group = {'primary': week}
+        for data in [{'rateLimits': group}, {'rateLimitsByLimitId': {'codex': group}},
+                     {'rateLimits': group, 'rateLimitsByLimitId': {'codex': group, 'other': group}}]:
+            w = parse_codex(data, 1000).windows
+            self.assertEqual(list(w), ['weekly'])
+            self.assertEqual((w['weekly'].remaining, w['weekly'].resets_at), (83, 2000))
+            self.assertFalse(parse_codex(data, 2000).windows)
+        self.assertFalse(parse_codex({'rateLimits': group | {'limitId': 'other'}}).windows)
 
-    def test_codex_periods_and_relative_reset(self):
-        result = parse_codex({'rate_limit': {
-            'primary_window': {'used_percent': 100, 'limit_window_seconds': 18000, 'reset_after_seconds': 60},
-            'secondary_window': {'used_percent': 0, 'limit_window_seconds': 604800}}}, now=1000)
-        self.assertEqual(result.windows['5h'].remaining, 0)
-        self.assertEqual(result.windows['5h'].resets_at, 1060)
-        self.assertEqual(result.windows['weekly'].remaining, 100)
+    def test_percent_edges(self):
+        self.assertEqual([percentage(n) for n in [0, .4, 1, 99, 99.7, 100]],
+                         ['0%', '<1%', '1%', '99%', '>99%', '100%'])
+        for n in (None, True, -1, 101, '0', float('nan')):
+            data = {'rateLimits': {'primary': {'windowDurationMins': 300, 'usedPercent': n}}}
+            self.assertFalse(parse_codex(data).windows)
 
-    def test_claude_utilization_is_percent_not_fraction(self):
-        result = parse_claude({'five_hour': {'utilization': 36.0, 'resets_at': '2026-12-11T13:00:00Z'},
-                               'seven_day': {'utilization': 32}}, now=1000)
-        self.assertEqual(result.windows['5h'].remaining, 64)
-        self.assertEqual(result.windows['weekly'].remaining, 68)
-        self.assertIsNotNone(result.windows['5h'].resets_at)
-
-    def test_gemini_fraction_is_remaining_and_other_pool_is_excluded(self):
-        result = parse_antigravity({'command': {'data': {'groups': [
-            {'buckets': [{'id': '3p-5h', 'remaining_fraction': .01}]},
-            {'buckets': [{'id': 'gemini-5h', 'remaining_fraction': .93},
-                         {'id': 'gemini-weekly', 'remaining_fraction': .56}]}]}}}, now=1000)
-        self.assertAlmostEqual(result.windows['5h'].remaining, 93)
-        self.assertAlmostEqual(result.windows['weekly'].remaining, 56)
-
-    def test_missing_or_invalid_value_is_not_full_or_zero(self):
-        result = parse_claude({'five_hour': {'utilization': None}, 'seven_day': None}, now=1000)
-        self.assertIsNone(result.windows['5h'].remaining)
-        self.assertIsNone(result.windows['weekly'].remaining)
-        with self.assertRaises(UsageError):
-            parse_antigravity({'command': {'data': {'groups': []}}})
-
-    def test_claude_unauthorized_refreshes_once_without_model_requests(self):
-        with patch.object(source, 'claude_access_token', side_effect=['test-old', 'test-new']) as token, \
-                patch.object(source, 'credential_version', return_value=123), \
-                patch.object(source, 'request_json', side_effect=[UsageError('expired', status=401),
-                    {'five_hour': {'utilization': 33}, 'seven_day': {'utilization': 35}}]) as request:
-            result = source.fetch_claude()
-            self.assertEqual(result.windows['5h'].remaining, 67)
-            self.assertEqual(token.call_args_list[0].kwargs, {'force': False})
-            self.assertEqual(token.call_args_list[1].kwargs, {'force': True})
-            self.assertEqual(request.call_count, 2)
-            self.assertTrue(all(call.args[0].endswith('/api/oauth/usage') for call in request.call_args_list))
-
-    def test_claude_rate_limit_does_not_force_token_rotation_or_retry(self):
-        with patch.object(source, 'claude_access_token', return_value='test-access') as token, \
-                patch.object(source, 'request_json', side_effect=UsageError('wait', retry_after=3600)) as request:
-            result = source.fetch('claude')
-            self.assertEqual(result.retry_after, 3600)
-            self.assertEqual(token.call_count, 1)
-            self.assertEqual(request.call_count, 1)
+    def test_only_gemini_and_valid_reported_windows(self):
+        rows = [{'id': 'gemini-5h', 'remaining_fraction': .004, 'reset_time': '2030-01-02T01:00:00Z'},
+                {'id': 'gemini-weekly', 'remaining_fraction': .997, 'reset_time': 'unknown'}]
+        unrelated = [{'id': k, 'remaining_fraction': 1} for k in ('claude-5h', 'gpt-weekly', 'gemini-daily')]
+        data = {'command': {'data': {'groups': [{'buckets': unrelated}, {'buckets': rows}]}}}
+        w = parse_antigravity(data, 1).windows
+        self.assertEqual(percentage(w['5h'].remaining), '<1%')
+        self.assertEqual(percentage(w['weekly'].remaining), '>99%')
+        self.assertIsNone(w['weekly'].resets_at)
+        self.assertNotIn('5h', parse_antigravity(data, w['5h'].resets_at).windows)
+        for value in [False, 2, '0', None]:
+            rows[:] = [{'id': 'gemini-5h', 'remaining_fraction': value}]
+            self.assertFalse(parse_antigravity(data).windows)
 
 
-class GeminiRefreshTests(unittest.TestCase):
+class FakeCli(unittest.TestCase):
+    """Spawn a real isolated child with synthetic stdout and exact argv assertions."""
     def setUp(self):
-        self.login = self.enterContext(patch('win32cred.CredRead'))
-        self.login.return_value = self.record('test-access', 3600)
-        self.enterContext(patch.object(source.time, 'time', return_value=1000))
-        self.request = self.enterContext(patch.object(source, 'request_json'))
-        self.run = self.enterContext(patch.object(source.subprocess, 'run'))
-        self.enterContext(patch.object(source.Path, 'is_file', return_value=True))
-        self.run.return_value.stdout = json.dumps({'command': {'data': {'groups': [{'buckets': [
-            {'id': 'gemini-5h', 'remaining_fraction': .75, 'reset_time': 5000},
-            {'id': 'gemini-weekly', 'remaining_fraction': .25, 'reset_time': 8000},
-        ]}]}}})
-        self.project = {'cloudaicompanionProject': 'sample-project'}
-        self.summary = {'groups': [{'buckets': [
-            {'bucketId': '3p-5h', 'remainingFraction': 1},
-            {'bucketId': 'gemini-5h', 'remainingFraction': .6, 'resetTime': '1970-01-01T01:00:00Z'},
-            {'bucketId': 'gemini-weekly', 'remainingFraction': 0, 'resetTime': 9000},
-        ]}]}
+        self.temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(claude_auth, 'BASE', self.temp))
+        self.work = self.temp / 'scratch'
+        self.enterContext(patch.object(cli_process, 'LOCAL', self.work))
+        self.exe = self.enterContext(patch.object(cli_process, 'executable'))
+        self.script = self.temp / 'fake.py'
+        self.exe.return_value = [sys.executable, '-I', str(self.script)]
 
-    @staticmethod
-    def record(access, expiry):
-        return {'CredentialBlob': json.dumps({'token': {'access_token': access, 'expiry': expiry}}).encode()}
+    def tearDown(self):
+        self.assertFalse(list(self.work.rglob('quota-*')))
 
-    def test_direct_quota_without_process(self):
-        self.request.side_effect = [self.project, self.summary]
-        result = source.fetch_antigravity()
-        self.assertEqual(result.windows['5h'].remaining, 60)
-        self.assertEqual(result.windows['5h'].resets_at, 3600)
-        self.assertEqual(result.windows['weekly'].remaining, 0)
-        self.assertEqual(result.windows['weekly'].resets_at, 9000)
-        self.assertEqual(self.request.call_args.args[2], {'project': 'sample-project'})
-        self.assertNotIn('test-access', json.dumps(result.to_dict()))
-        self.run.assert_not_called()
+    def fake(self, body):
+        self.script.write_text("""import json, sys, os, time
+from pathlib import Path
+args = sys.argv[1:]
+assert not os.listdir()
+print('PRIVATE STDERR', file=sys.stderr)
+""" + body, encoding='utf8')
 
-    def test_renew_once_then_read_new_login_on_next_poll(self):
-        self.enterContext(patch.object(source, 'gemini_credential_version', return_value=200))
-        self.login.side_effect = [self.record('old', 1060), self.record('new', 4600)]
-        self.request.side_effect = [self.project, self.summary]
-        self.assertEqual(source.fetch_antigravity().windows['5h'].remaining, 75)
-        self.request.assert_not_called()
-        self.assertEqual(source.fetch_antigravity().windows['5h'].remaining, 60)
-        self.assertEqual(self.request.call_args.args[1]['Authorization'], 'Bearer new')
-        self.run.assert_called_once()
-        self.assertEqual(self.run.call_args.args[0][1:], ['usage', '--json'])
+    def test_codex_sequence_and_no_turn(self):
+        self.fake("""assert args == ['app-server', '--stdio']
+for idx, method in enumerate(['initialize','initialized','account/read','account/rateLimits/read']):
+    msg = json.loads(sys.stdin.readline())
+    assert msg['method'] == method
+    if idx == 1:
+        assert 'id' not in msg
+        print(json.dumps({'method':'account/updated'}), flush=True)
+        continue
+    if idx == 2:
+        assert msg['params'] == {'refreshToken':False}
+    results = [{},None,{'account':{'type':'chatgpt','email':'PRIVATE'}},
+        {'rateLimits':{'primary':{'usedPercent':0,'windowDurationMins':300},
+                       'secondary':{'usedPercent':100,'windowDurationMins':10080}}}]
+    if idx == 3:
+        assert not msg.get('params')
+    print(json.dumps({'id':msg['id'],'result':results[idx]}),flush=True)
+assert sys.stdin.read() == ''
+""")
+        result = fetch('codex')
+        self.assertEqual(result.error, '')
+        self.assertEqual([w.remaining for w in result.windows.values()], [100, 0])
+        self.assertNotIn('PRIVATE', repr(result))
+        original = self.script.read_text()
+        self.fake(original.replace("assert not msg.get('params')",
+                                   "print(json.dumps({'method':'account/updated'}),flush=True)"))
+        self.assertEqual(fetch('codex').error, 'changed')
+        self.fake(original.replace("'type':'chatgpt'", "'type':'apiKey'"))
+        self.assertEqual(fetch('codex').error, 'login')
 
-    def test_unauthorized_uses_cli_once(self):
-        self.request.side_effect = [self.project, UsageError('expired', status=401)]
-        self.assertEqual(source.fetch_antigravity().windows['weekly'].remaining, 25)
-        self.run.assert_called_once()
+    def test_claude_argv_empty_strings_and_no_transcript(self):
+        self.fake("""if args == ['--version']:
+    print('2.1.358 (Claude Code)')
+elif args == ['auth', 'status', '--json']:
+    print(json.dumps(dict(loggedIn=True, authMethod='claude.ai', apiProvider='firstParty',
+                          subscriptionType='max',email='PRIVATE@example.invalid',orgId='PRIVATE')))
+else:
+    assert args == ['-p','/usage','--output-format','json','--no-session-persistence','--safe-mode',
+                    '--strict-mcp-config','--setting-sources','','--no-chrome','--tools','',
+                    '--permission-prompts','none','--max-turns','0']
+    print(""" + repr(json.dumps(ZERO | {'result': ZERO['result'] + '\nExtra usage\nPRIVATE TITLE'})) + ")\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            result = fetch('claude')
+        self.assertEqual(result.error, '')
+        self.assertEqual(result.windows['5h'].remaining, 79)
+        self.assertNotIn('PRIVATE', repr(result) + output.getvalue())
+        self.assertEqual([p for p in self.temp.rglob('*') if p.is_file()], [self.script])
 
-    def test_unified_login_without_project_gets_quota_from_hidden_cli(self):
-        self.request.return_value = {'allowedTiers': []}
-        self.assertEqual(source.fetch_antigravity().windows['weekly'].remaining, 25)
-        self.assertEqual(self.login.call_args_list[0].args[0], 'gemini:antigravity-unified')
-        self.run.assert_called_once()
-        self.assertEqual(self.run.call_args.args[0][1:], ['usage', '--json'])
-        self.request.assert_called_once()
+    def test_claude_logout_during_check(self):
+        self.fake('''if args == ['--version']:
+    print('2.1.358 (Claude Code)')
+elif args == ['auth', 'status', '--json']:
+    if Path(__file__).with_suffix('.queried').exists():
+        sys.exit(1)
+    print(json.dumps(dict(loggedIn=True, authMethod='claude.ai', apiProvider='firstParty',
+                          subscriptionType='pro',email='PRIVATE@example.invalid')))
+else:
+    Path(__file__).with_suffix('.queried').touch()
+    print(''' + repr(json.dumps(ZERO)) + ")\n")
+        result = fetch('claude')
+        self.assertEqual(result.error, 'login')
+        self.assertFalse(result.windows)
 
-    def test_legacy_login_still_works_if_unified_is_missing(self):
-        import pywintypes
-        self.login.side_effect = [pywintypes.error(1168, 'CredRead', 'missing'), self.record('old', 3600)]
-        self.request.side_effect = [self.project, self.summary]
-        self.assertEqual(source.fetch_antigravity().windows['5h'].remaining, 60)
-        self.assertEqual(self.login.call_args.args[0], 'gemini:antigravity')
-        self.run.assert_not_called()
+    def test_login_and_version_fail_closed(self):
+        for code, expected in [('2.1.357', 'unsupported'), ('2.1.358', 'login')]:
+            self.fake(f"""if args == ['--version']:
+    print('{code} (Claude Code)')
+elif args == ['auth', 'status', '--json']:
+    print('{{"loggedIn":false}}')
+else:
+    Path(__file__).with_suffix('.unexpected').touch()
+""")
+            self.assertEqual(fetch('claude').error, expected)
+            self.assertFalse(self.script.with_suffix('.unexpected').exists())
 
-    def test_no_login_does_not_launch_cli(self):
-        import pywintypes
-        self.login.side_effect = pywintypes.error(1168, 'CredRead', 'missing')
-        self.assertEqual(source.gemini_credential_version(), 0)
-        self.assertTrue(source.fetch('gemini').error)
-        self.run.assert_not_called()
-        self.request.assert_not_called()
+    def test_agy_hidden_status_before_and_after(self):
+        self.fake("""assert os.environ['AGY_CLI_DISABLE_AUTO_UPDATE']=='true'
+if args == ['--version']:
+    print('1.5.22')
+elif args == ['login','--status']:
+    print('Signed in as PRIVATE@example.invalid')
+else:
+    assert args == ['usage','--json']
+    print('{"command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.7}]}]}}}')
+""")
+        self.assertEqual(fetch('gemini').windows['weekly'].remaining, 70)
+        self.assertEqual(Client('agy', threading.Event()).flags, cli_process.subprocess.DETACHED_PROCESS)
+        self.fake(self.script.read_text().replace("print('Signed in as PRIVATE@example.invalid')",
+                  """f = Path(__file__).with_suffix('.seen')
+    print('Signed in as ' + ('other' if f.exists() else 'first') + '@example.invalid')
+    f.touch()"""))
+        self.assertEqual(fetch('gemini').error, 'changed')
 
-    def test_unified_access_failure_never_uses_a_different_login(self):
-        import pywintypes
-        self.login.side_effect = pywintypes.error(5, 'CredRead', 'denied')
-        self.assertTrue(source.fetch('gemini').error)
-        self.login.assert_called_once()
-        self.assertIsNone(source.gemini_credential_version())
-        self.run.assert_not_called()
-        self.request.assert_not_called()
+    def test_unsupported_agy_never_receives_usage(self):
+        self.fake("""if args == ['--version']:
+    print('1.5.21')
+else:
+    Path(__file__).with_suffix('.unexpected').touch()
+""")
+        self.assertEqual(fetch('gemini').error, 'unsupported')
+        self.assertFalse(self.script.with_suffix('.unexpected').exists())
 
-    @unittest.skipUnless(os.name == 'nt', 'Windows background CLI')
-    def test_renewal_disables_updater_only_in_hidden_child(self):
-        flag = 'AGY_CLI_DISABLE_AUTO_UPDATE'
-        self.login.return_value = self.record('old', 1060)
-        with patch.dict(os.environ, {flag: 'false'}):
-            self.assertEqual(source.fetch_antigravity().windows['5h'].remaining, 75)
-            self.assertEqual(os.environ[flag], 'false')
-        self.run.assert_called_once()
-        launch = self.run.call_args.kwargs
-        self.assertEqual(launch['env'][flag], 'true')
-        self.assertEqual(launch['creationflags'], source.subprocess.DETACHED_PROCESS)
-        self.assertTrue(launch['startupinfo'].dwFlags & source.subprocess.STARTF_USESHOWWINDOW)
-        self.assertEqual(launch['startupinfo'].wShowWindow, source.subprocess.SW_HIDE)
-        self.assertEqual(launch['stdin'], source.subprocess.DEVNULL)
+    def test_malformed_missing_and_cancelled(self):
+        for raw in ['{"value":NaN}', '{PRIVATE', 'null', '[]', '{"x":0,"x":1}']:
+            self.fake("print(" + repr(raw) + ")")
+            self.assertEqual(fetch('codex').error, 'invalid')
+        event = threading.Event()
+        event.set()
+        self.assertEqual(fetch('gemini', event).error, 'temporary')
+        self.exe.side_effect = CheckError('missing')
+        for key in ['codex', 'claude', 'gemini']:
+            self.assertEqual(fetch(key).error, 'missing')
 
-    def test_quota_failure_does_not_start_cli(self):
-        for error in (UsageError('wait', retry_after=3600), UsageError('offline'), UsageError('denied', status=403)):
-            self.request.side_effect = error
-            result = source.fetch('gemini')
-            self.assertEqual(result.error, str(error))
-            self.assertEqual(result.retry_after, error.retry_after)
-        self.run.assert_not_called()
-
-    def test_missing_login_does_not_launch_login_window(self):
-        self.login.return_value = {'CredentialBlob': b'{}'}
-        self.assertTrue(source.fetch('gemini').error)
-        self.request.assert_not_called()
-        self.run.assert_not_called()
-
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_hung_child_terminated(self):
+        self.fake('time.sleep(60)')
+        start = time.monotonic()
+        with self.assertRaisesRegex(CheckError, 'temporary'):
+            Client('agy', threading.Event(), seconds=.35).capture(['usage', '--json'])
+        self.assertLess(time.monotonic() - start, 3)

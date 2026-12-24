@@ -40,7 +40,8 @@ class GuideTests(unittest.TestCase):
             for code, lang in LANGUAGES.items():
                 guide = base / ('USER_GUIDE.txt' if code == 'en' else f'guides/{code}.txt')
                 text = guide.read_text(encoding='utf-8-sig')
-                for command in ('codex login', 'claude auth login', 'agy login'):
+                for command in ('codex login', 'claude auth login', 'agy login', 'codex app-server --stdio',
+                                'claude auth status --json', 'agy usage --json', '2.1.358', '1.5.22'):
                     self.assertIn(command, text)
                 if code != 'en':
                     self.assertIn(lang.guide, text)
@@ -52,11 +53,12 @@ class ResetTimeTests(unittest.TestCase):
     def test_matching_deadlines_in_three_provider_formats(self):
         now = 1704067200  # 2024-01-01 00:00 UTC
         results = [
-            parse_codex({'rate_limit': {'primary_window': {
-                'limit_window_seconds': 18000, 'used_percent': 20, 'reset_after_seconds': 3720}}}, now),
-            parse_claude({'five_hour': {'utilization': 20, 'resets_at': '2024-01-01T10:02:00+09:00'}}, now),
-            parse_antigravity({'groups': [{'buckets': [{'bucketId': 'gemini-5h', 'remainingFraction': .8,
-                                                       'resetTime': '2024-01-01T01:02:00Z'}]}]}, now),
+            parse_codex({'rateLimits': {'primary': {
+                'windowDurationMins': 300, 'usedPercent': 20, 'resetsAt': now + 3720}}}, now),
+            parse_claude('Current session 20% used · Resets 10:02am (Asia/Seoul)', now),
+            parse_antigravity({'command': {'data': {'groups': [{'buckets': [
+                {'id': 'gemini-5h', 'remaining_fraction': .8, 'reset_time': '2024-01-01T01:02:00Z'}
+            ]}]}}}, now),
         ]
         for result in results:
             quota = result.windows['5h']
