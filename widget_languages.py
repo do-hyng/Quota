@@ -6,6 +6,7 @@ class Language(NamedTuple):
     name: str
     language: str
     settings: str
+    services: str
     size: str
     smaller: str
     larger: str
@@ -36,42 +37,42 @@ class Language(NamedTuple):
 
 LANGUAGES = {
     'en': Language(
-        'English', 'Language', 'Settings',
+        'English', 'Language', 'Settings', 'Services to show',
         'Size', 'Smaller', 'Larger', 'Transparency', 'Opaque', 'More transparent',
         'Defaults', 'Close', 'Refresh now', 'Always on top', 'User guide',
         '5 hours', 'Weekly', 'Loading…', 'Waiting for data', 'No separate limit',
         'Value unavailable', 'Access restricted · Check the CLI', 'Reset time unavailable',
         'Checking for a reset…', 'Resets in {}', 'Resets in under a minute', 'd', 'h', 'm'),
     'ko': Language(
-        '한국어', '언어', '설정',
+        '한국어', '언어', '설정', '표시할 서비스',
         '크기', '작게', '크게', '투명도', '불투명', '더 투명하게',
         '기본값', '닫기', '지금 새로고침', '항상 위에 표시', '사용 설명서',
         '5시간', '주간', '조회 중', '조회 대기', '별도 표시 없음',
         '잔량 정보 없음', '이용 제한 · CLI에서 확인', '초기화 시간 정보 없음',
         '초기화 확인 중', '{} 뒤 초기화', '1분 이내 초기화', '일', '시간', '분'),
     'ja': Language(
-        '日本語', '言語', '設定',
+        '日本語', '言語', '設定', '表示するサービス',
         'サイズ', '小さく', '大きく', '透明度', '不透明', 'より透明に',
         '既定値に戻す', '閉じる', '今すぐ更新', '常に最前面に表示', 'ユーザーガイド',
         '5時間', '1週間', '読み込み中…', 'データを待っています', '個別の上限はありません',
         '残りの利用枠を取得できません', '利用制限あり · CLIで確認', 'リセット時刻がわかりません',
         'リセットを確認中…', 'あと{}でリセット', '1分以内にリセット', '日', '時間', '分', ''),
     'zh-CN': Language(
-        '简体中文', '语言', '设置',
+        '简体中文', '语言', '设置', '要显示的服务',
         '大小', '缩小', '放大', '透明度', '不透明', '更透明',
         '恢复默认设置', '关闭', '立即刷新', '始终置顶', '使用指南',
         '5小时', '每周', '正在获取用量…', '等待更新', '未单独设限',
         '暂无剩余额度信息', '使用受限 · 请查看 CLI', '未提供重置时间',
         '正在检查重置状态…', '{}后重置', '1分钟内重置', '天', '小时', '分钟', ''),
     'zh-TW': Language(
-        '繁體中文', '語言', '設定',
+        '繁體中文', '語言', '設定', '要顯示的服務',
         '大小', '縮小', '放大', '透明度', '不透明', '更透明',
         '還原預設值', '關閉', '立即重新整理', '視窗置頂', '使用說明',
         '5小時', '每週', '正在取得用量…', '等待更新', '未單獨設限',
         '無法取得剩餘額度', '使用受限 · 請查看 CLI', '未提供重設時間',
         '正在確認重設狀態…', '{}後重設', '1分鐘內重設', '天', '小時', '分鐘', ''),
     'es': Language(
-        'Español', 'Idioma', 'Configuración',
+        'Español', 'Idioma', 'Configuración', 'Servicios visibles',
         'Tamaño', 'Más pequeño', 'Más grande', 'Transparencia', 'Opaco', 'Más transparente',
         'Restablecer', 'Cerrar', 'Actualizar ahora', 'Siempre en primer plano', 'Guía de uso',
         '5 h', 'Semanal', 'Consultando…', 'Esperando datos', 'Sin límite específico',
@@ -79,7 +80,7 @@ LANGUAGES = {
         'Actualizando el límite…', 'Se restablece en {}', 'Se restablece en menos de un minuto',
         ' d', ' h', ' min'),
     'fr': Language(
-        'Français', 'Langue', 'Paramètres',
+        'Français', 'Langue', 'Paramètres', 'Services à afficher',
         'Taille', 'Plus petit', 'Plus grand', 'Transparence', 'Opaque', 'Plus transparent',
         'Réinitialiser', 'Fermer', 'Actualiser', 'Toujours au premier plan', 'Guide d’utilisation',
         '5 heures', 'Semaine', 'Chargement…', 'En attente de données', 'Aucun plafond spécifique',
@@ -87,7 +88,7 @@ LANGUAGES = {
         'Vérification du quota…', 'Réinitialisation dans {}', 'Réinitialisation dans moins d’une minute',
         ' j', ' h', ' min'),
     'de': Language(
-        'Deutsch', 'Sprache', 'Einstellungen',
+        'Deutsch', 'Sprache', 'Einstellungen', 'Angezeigte Dienste',
         'Größe', 'Kleiner', 'Größer', 'Transparenz', 'Undurchsichtig', 'Transparenter',
         'Zurücksetzen', 'Schließen', 'Jetzt aktualisieren', 'Immer im Vordergrund', 'Anleitung',
         '5 Stunden', 'Woche', 'Wird geladen…', 'Warten auf Daten', 'Kein separates Limit',
@@ -95,7 +96,7 @@ LANGUAGES = {
         'Limit wird geprüft…', 'Nächster Reset in {}', 'Nächster Reset in weniger als einer Minute',
         ' Tagen', ' Std.', ' Min.'),
     'pt-BR': Language(
-        'Português (Brasil)', 'Idioma', 'Configurações',
+        'Português (Brasil)', 'Idioma', 'Configurações', 'Serviços exibidos',
         'Tamanho', 'Menor', 'Maior', 'Transparência', 'Opaco', 'Mais transparente',
         'Restaurar padrões', 'Fechar', 'Atualizar agora', 'Sempre em primeiro plano', 'Guia do usuário',
         '5 horas', 'Semanal', 'Consultando…', 'Aguardando dados', 'Sem limite específico',
@@ -103,7 +104,7 @@ LANGUAGES = {
         'Verificando o limite…', 'O limite será renovado em {}', 'O limite será renovado em menos de um minuto',
         ' d', ' h', ' min'),
     'ru': Language(
-        'Русский', 'Язык', 'Настройки',
+        'Русский', 'Язык', 'Настройки', 'Отображаемые сервисы',
         'Размер', 'Меньше', 'Больше', 'Прозрачность', 'Непрозрачно', 'Прозрачнее',
         'По умолчанию', 'Закрыть', 'Обновить сейчас', 'Поверх всех окон', 'Руководство',
         '5 часов', 'Неделя', 'Загрузка…', 'Ожидание данных', 'Нет отдельного лимита',

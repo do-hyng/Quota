@@ -26,6 +26,7 @@ Une fois la connexion établie, cliquez sur **↻**. Une connexion au site ou à
 
 ## Utiliser le widget
 
+- Dans **Paramètres → Services à afficher**, sélectionnez au moins un service. Quota mémorise votre choix et adapte la hauteur du widget. Les services masqués sont ignorés lors des actualisations automatiques et manuelles.
 - Faites glisser le nom d’un service pour déplacer la fenêtre. Cliquez sur l’épingle pour la garder au premier plan. Réglez la taille et la transparence dans les **Paramètres**.
 - Les données sont actualisées toutes les cinq minutes. Pour les actualiser manuellement, cliquez sur **↻** ou appuyez sur **F5**. Deux demandes au même service sont espacées d’au moins 30 secondes. Le service peut imposer un délai plus long.
 - Un tiret (`—`) indique qu’il n’y a pas de plafond spécifique pour cette période ou que les données ne sont pas encore disponibles. Le nombre grisé à côté de `!` correspond à la dernière valeur connue. Vérifiez votre connexion au service et votre abonnement.

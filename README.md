@@ -28,9 +28,10 @@ After signing in, click **↻**. Signing in only through a browser or chat app m
 
 ## Use the widget
 
+- In **Settings → Services to show**, turn on the services you use. Leave at least one switch on. Quota remembers your selection, resizes the widget and skips hidden services during automatic and manual refreshes.
 - Drag a service name to move the window. Use the pin control to keep the widget on top. Select the gear to adjust size, transparency, and language.
 - **Settings → Language** switches the interface immediately. Choose English (default), Korean, Japanese, Simplified Chinese, Traditional Chinese, Spanish, French, German, Brazilian Portuguese, or Russian. Quota remembers your choice. Korean keeps the short labels beside the service names. Other languages show Codex, Claude, and Antigravity in their service colors.
-- Quota checks the services in parallel at startup and about every five minutes. Click **↻** or press **F5** to refresh manually. Requests for each service are at least 30 seconds apart and back off for up to five minutes after errors.
+- Quota checks the selected services in parallel at startup and about every five minutes. Click **↻** or press **F5** to refresh manually. Requests for each service are at least 30 seconds apart and back off for up to five minutes after errors.
 - Right-click the widget to open the guide in your selected language. Releases v1.0.0 and v1.0.1 have a Korean-only interface and guide. Click **×** to quit. Opening Quota.exe again while it is running saves your settings and restarts the widget.
 
 **Missing a number?** A dash (`—`) means the limit is unavailable, expired or still loading. Some plans only report a weekly limit. An unknown reset time leaves the percentage visible. During a temporary failure Quota can dim an unexpired result for the same confirmed account. Hover over the dimmed percentage next to `!` to see when it was checked. Results over ten minutes old are discarded on failure.

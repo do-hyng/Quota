@@ -11,10 +11,10 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget
 
 from usage_sources import BASE, POLL_SECONDS, Usage, WindowQuota, fetch, percentage
 from widget_languages import LANGUAGES, language_code, reset_label, status_label
@@ -24,6 +24,7 @@ MUTED, DIM, TRACK = '#5C6D67', '#798981', '#DEE6E2'
 PROVIDERS = [('codex', '짚', 'Codex', '#1E9B7B'),
              ('claude', '클', 'Claude', '#D97757'),
              ('gemini', '젬', 'Antigravity', '#8AB4F8')]
+SERVICE_KEYS = tuple(key for key, *_ in PROVIDERS)
 CONTENT_WIDTH = 246
 WIDTH, HEIGHT = 280, 115
 ROW_TOP, ROW_STEP, ROW_HEIGHT = 23, 29, 25
@@ -138,6 +139,54 @@ class LanguageBox(QComboBox):
         painter.end()
 
 
+class ServiceSwitch(QCheckBox):
+    # Keep the native keyboard controls and accessible checked state.
+    def __init__(self, name, checked):
+        super().__init__(name)
+        self.setChecked(checked)
+        self.position = float(checked)
+        self.animation = QVariantAnimation(self)
+        self.animation.setDuration(130)
+        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.animation.valueChanged.connect(self.move_thumb)
+        self.toggled.connect(self.animate)
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 64,
+                     max(28, self.fontMetrics().height() + 6))
+
+    def hitButton(self, point):
+        return self.rect().contains(point)
+
+    def animate(self, checked):
+        self.animation.stop()
+        self.animation.setStartValue(self.position)
+        self.animation.setEndValue(float(checked))
+        self.animation.start()
+
+    def move_thumb(self, value):
+        self.position = value
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor(TEXT if self.isEnabled() else MUTED))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        x, y = self.width() - 40, (self.height() - 20) / 2
+        if self.hasFocus():
+            painter.setPen(QPen(QColor('#3979B8'), 1.2))
+            painter.drawRoundedRect(QRectF(x - 3, y - 3, 42, 26), 13, 13)
+        if not self.isEnabled():
+            painter.setOpacity(.6)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor('#168568' if self.isChecked() else '#A3B0AB'))
+        painter.drawRoundedRect(QRectF(x, y, 36, 20), 10, 10)
+        painter.setBrush(QColor(BG))
+        painter.drawEllipse(QPointF(x + 10 + 16 * self.position, y + 10), 7.5, 7.5)
+        painter.end()
+
+
 class AppearanceDialog(QDialog):
     def __init__(self, owner):
         super().__init__(owner, Qt.WindowType.Tool)
@@ -171,6 +220,16 @@ class AppearanceDialog(QDialog):
         language_label.setBuddy(self.language_box)
         languages.addWidget(self.language_box)
         layout.addLayout(languages)
+        services = QVBoxLayout()
+        services.setSpacing(3)
+        services.addWidget(self.label('services', bold=True))
+        self.service_switches = {}
+        for key, _, name, _ in PROVIDERS:
+            switch = self.service_switches[key] = ServiceSwitch(name, key in owner.services)
+            switch.toggled.connect(self.select_services)
+            services.addWidget(switch)
+        layout.addLayout(services)
+        self.update_choices()
         self.size_slider, self.size_value = self.add_slider(
             layout, 'size', 80, 160, round(owner.zoom * 100), 'smaller', 'larger')
         layout.addSpacing(4)
@@ -189,6 +248,23 @@ class AppearanceDialog(QDialog):
         self.size_slider.valueChanged.connect(owner.apply_size)
         self.opacity_slider.valueChanged.connect(owner.apply_transparency)
         self.retranslate()
+
+    def select_services(self):
+        self.owner.set_services([key for key, box in self.service_switches.items() if box.isChecked()])
+        self.update_choices()
+
+    def update_choices(self):
+        for key, box in self.service_switches.items():
+            # Keep at least one service visible, including during keyboard navigation.
+            checked = key in self.owner.services
+            if box.isChecked() != checked:
+                box.blockSignals(True)
+                box.setChecked(checked)
+                box.animation.stop()
+                box.move_thumb(float(checked))
+                box.blockSignals(False)
+            box.setEnabled(len(self.owner.services) > 1 or not checked)
+            box.setCursor(Qt.CursorShape.PointingHandCursor if box.isEnabled() else Qt.CursorShape.ArrowCursor)
 
     def select_language(self, index):
         self.owner.apply_language(self.language_box.itemData(index))
@@ -239,11 +315,11 @@ class AppearanceDialog(QDialog):
         self.opacity_slider.setValue(7)
 
 
-def check_service(key, ticket, events, cancel):
+def check_service(key, ticket, events):
     def observed(identity):
         events.put((key, ticket, identity, None))
 
-    result = fetch(key, cancel, observed)
+    result = fetch(key, ticket, observed)
     events.put((key, ticket, result.identity, result))
 
 
@@ -259,9 +335,11 @@ class Widget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowOpacity(self.opacity)
         self.language = language_code(self.settings.get('language'))
+        saved = self.settings.get('services')
+        self.services = self.selected_keys(saved) or SERVICE_KEYS
         self.setWindowTitle(self.widget_title())
         self.setMouseTracking(True)
-        self.setFixedSize(round(WIDTH * self.zoom), round(HEIGHT * self.zoom))
+        self.setFixedSize(round(WIDTH * self.zoom), round(self.layout_height * self.zoom))
         self.results = {key: Usage(key) for key, *_ in PROVIDERS}
         self.events = queue.Queue()
         self.pending = {}
@@ -309,8 +387,49 @@ class Widget(QWidget):
     def strings(self):
         return LANGUAGES[self.language]
 
+    @staticmethod
+    def selected_keys(values):
+        if not isinstance(values, (list, tuple)):
+            return ()
+        return tuple(key for key in SERVICE_KEYS if key in values)
+
+    @property
+    def rows(self):
+        return [row for row in PROVIDERS if row[0] in self.services]
+
+    @property
+    def layout_height(self):
+        return HEIGHT - ROW_STEP * (len(PROVIDERS) - len(self.services))
+
+    @property
+    def content_width(self):
+        return CONTENT_WIDTH - (24 if len(self.services) == 1 else 0)
+
+    def quota_x(self, column):
+        return QUOTA_LEFT + column * (QUOTA_STEP + self.content_width - CONTENT_WIDTH)
+
     def widget_title(self):
-        return 'Quota — 짚 · 클 · 젬' if self.language == 'ko' else 'Quota'
+        if self.language == 'ko':
+            return 'Quota — ' + ' · '.join(nick for _, nick, *_ in self.rows)
+        return 'Quota'
+
+    def set_services(self, values):
+        selected = self.selected_keys(values)
+        if not selected or selected == self.services:
+            return
+        for key in self.services:
+            if key not in selected:
+                ticket = self.pending.pop(key, None)
+                if ticket is not None:
+                    ticket.set()
+                self.observed.pop(key, None)
+                self.results[key] = Usage(key)
+                # Re-enable on the next tick, without bypassing the cooldown.
+                self.next_refresh[key] = 0
+        self.refreshing = bool(self.pending)
+        self.services = selected
+        self.setWindowTitle(self.widget_title())
+        self.resize_layout()
 
     def apply_language(self, code):
         code = language_code(code)
@@ -358,11 +477,18 @@ class Widget(QWidget):
         save_local(CACHE, {key: {'attempt': self.last_attempt[key], 'until': self.next_allowed[key]}
                            for key in self.results})
 
-    @staticmethod
-    def toolbar_buttons():
-        center = CONTENT_WIDTH + (WIDTH - CONTENT_WIDTH) / 2
-        return [('refresh', center, 18), ('pin', center, 45),
-                ('settings', center, 72), ('close', center, 99)]
+    def toolbar_buttons(self):
+        if len(self.services) == 1:
+            return [('refresh', 237, 16), ('pin', 264, 16),
+                    ('settings', 237, 41), ('close', 264, 41)]
+        center = (self.content_width + WIDTH) / 2
+        ys = (13, 33, 53, 73) if len(self.services) == 2 else (18, 45, 72, 99)
+        return [(name, center, y) for name, y in zip(('refresh', 'pin', 'settings', 'close'), ys)]
+
+    def tool_rect(self, x, y):
+        w = 24 if len(self.services) == 1 else 28
+        h = 19 if len(self.services) == 2 else 22
+        return QRectF(x - w / 2, y - h / 2, w, h)
 
     def text(self, painter, x, y, text, size=11, color=TEXT, bold=False, anchor='nw', *, localized=False):
         font = interface_font(self.language) if localized else QFont('Malgun Gothic')
@@ -442,12 +568,12 @@ class Widget(QWidget):
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         painter.scale(self.zoom * dpr * RENDER_SCALE, self.zoom * dpr * RENDER_SCALE)
         self.text_regions = []
-        self.rounded(painter, 0, 0, WIDTH, HEIGHT, 10, BG)
+        self.rounded(painter, 0, 0, WIDTH, self.layout_height, 10, BG)
         painter.setPen(QPen(QColor(TRACK), .7))
-        painter.drawLine(QPointF(CONTENT_WIDTH, 11), QPointF(CONTENT_WIDTH, HEIGHT - 8))
+        painter.drawLine(QPointF(self.content_width, 11), QPointF(self.content_width, self.layout_height - 8))
         for name, x, y in self.toolbar_buttons():
             if self.hover == name:
-                self.rounded(painter, x - 14, y - 11, 28, 22, 5, TRACK)
+                self.rounded(painter, *self.tool_rect(x, y).getRect(), 5, TRACK)
             active = (name == 'pin' and self.topmost) or (name == 'refresh' and self.refreshing)
             color = '#3979B8' if active else MUTED
             if name == 'refresh':
@@ -459,14 +585,14 @@ class Widget(QWidget):
             else:
                 self.draw_tool(painter, name, x, y, color)
         for column, heading in enumerate((self.strings.five_hours, self.strings.weekly)):
-            self.text(painter, QUOTA_LEFT + column * QUOTA_STEP + QUOTA_WIDTH, 6, heading,
+            self.text(painter, self.quota_x(column) + QUOTA_WIDTH, 6, heading,
                       9, MUTED, True, 'ne', localized=True)
         now = time.time()
-        for index, (key, nick, name, color) in enumerate(PROVIDERS):
+        for index, (key, nick, name, color) in enumerate(self.rows):
             y = ROW_TOP + index * ROW_STEP
             result = self.results[key]
             stale = bool(result.error)
-            self.rounded(painter, 7, y, CONTENT_WIDTH - 14, ROW_HEIGHT, 6, CARD)
+            self.rounded(painter, 7, y, self.content_width - 14, ROW_HEIGHT, 6, CARD)
             if self.language == 'ko':
                 self.text(painter, 14, y + 4, nick, 14, color, True)
                 self.text(painter, 32, y + 8, name, 9, DIM)
@@ -477,7 +603,7 @@ class Widget(QWidget):
             for column, period in enumerate(('5h', 'weekly')):
                 quota = result.windows.get(period, WindowQuota())
                 unavailable = quota.remaining is None or (quota.resets_at is not None and quota.resets_at <= now) or bool(quota.note and quota.remaining is not None)
-                x = QUOTA_LEFT + column * QUOTA_STEP
+                x = self.quota_x(column)
                 value = '—' if unavailable else percentage(quota.remaining)
                 self.text(painter, x + QUOTA_WIDTH, y + 1, value, 14 if unavailable else 13,
                           DIM if stale or unavailable else TEXT, True, 'ne')
@@ -506,13 +632,14 @@ class Widget(QWidget):
     def button_at(self, x, y):
         x, y = x / self.zoom, y / self.zoom
         for name, cx, cy in self.toolbar_buttons():
-            if cx - 14 <= x <= cx + 14 and cy - 11 <= y <= cy + 11:
+            if self.tool_rect(cx, cy).contains(QPointF(x, y)):
                 return name
-        for index, (key, *_) in enumerate(PROVIDERS):
+        for index, (key, *_) in enumerate(self.rows):
             if ROW_TOP + index * ROW_STEP <= y <= ROW_TOP + index * ROW_STEP + ROW_HEIGHT:
                 for column, period in enumerate(('5h', 'weekly')):
-                    left = QUOTA_LEFT + column * QUOTA_STEP
-                    if left - 6 <= x <= left + QUOTA_WIDTH + 6:
+                    left = self.quota_x(column)
+                    margin = 3 if len(self.services) == 1 else 6
+                    if left - margin <= x < left + QUOTA_WIDTH + margin:
                         return f'quota:{key}:{period}'
         return 'drag'
 
@@ -581,13 +708,14 @@ class Widget(QWidget):
             _, provider, period = self.hover.split(':')
             self.show_tooltip(provider, period)
         elif self.hover in ('refresh', 'settings', 'pin', 'close'):
-            self.place_tooltip(getattr(self.strings, self.hover), (CONTENT_WIDTH + WIDTH) / 2)
+            center = next(x for name, x, _ in self.toolbar_buttons() if name == self.hover)
+            self.place_tooltip(getattr(self.strings, self.hover), center)
 
     def show_tooltip(self, provider, period):
         if self.hover != f'quota:{provider}:{period}':
             return
         column = 0 if period == '5h' else 1
-        center = QUOTA_LEFT + column * QUOTA_STEP + QUOTA_WIDTH / 2
+        center = self.quota_x(column) + QUOTA_WIDTH / 2
         self.place_tooltip(self.tooltip_text(provider, period), center)
 
     def place_tooltip(self, text, center):
@@ -639,6 +767,7 @@ class Widget(QWidget):
         if self.settings_dialog is None:
             self.settings_dialog = AppearanceDialog(self)
         dialog = self.settings_dialog
+        dialog.update_choices()
         for slider, value in ((dialog.size_slider, round(self.zoom * 100)), (dialog.opacity_slider, round((1 - self.opacity) * 100))):
             slider.blockSignals(True)
             slider.setValue(value)
@@ -664,11 +793,14 @@ class Widget(QWidget):
         zoom = max(.8, min(1.6, float(value) / 100))
         if zoom == self.zoom:
             return
+        self.zoom = zoom
+        self.resize_layout()
+
+    def resize_layout(self):
         self.hide_tooltip()
         self.hover = None
-        self.zoom = zoom
         area = self.work_area()
-        self.setFixedSize(round(WIDTH * zoom), round(HEIGHT * zoom))
+        self.setFixedSize(round(WIDTH * self.zoom), round(self.layout_height * self.zoom))
         self.move(max(area.left(), min(self.x(), area.right() - self.width() + 1)),
                   max(area.top(), min(self.y(), area.bottom() - self.height() + 1)))
         self.invalidate()
@@ -676,24 +808,24 @@ class Widget(QWidget):
 
     def save_settings(self):
         save_local(SETTINGS, {'x': self.x(), 'y': self.y(), 'topmost': self.topmost, 'opacity': self.opacity,
-                              'zoom': self.zoom, 'language': self.language})
+                              'zoom': self.zoom, 'language': self.language, 'services': self.services})
 
     def refresh(self, automatic=False):
         if self.cancel.is_set():
             return
         now = time.time()
-        providers = [key for key in self.results if key not in self.pending
+        providers = [key for key in self.services if key not in self.pending
                      and now >= self.next_allowed[key] and now - self.last_attempt[key] >= 30
                      and (not automatic or now >= self.next_refresh[key])]
         if not providers:
             return
         self.workers = [w for w in self.workers if w.is_alive()]
         for key in providers:
-            ticket = self.pending[key] = object()
+            ticket = self.pending[key] = threading.Event()
             self.last_attempt[key] = now
             self.next_allowed[key] = now + 30
             self.next_refresh[key] = now + POLL_SECONDS
-            worker = threading.Thread(target=check_service, args=(key, ticket, self.events, self.cancel),
+            worker = threading.Thread(target=check_service, args=(key, ticket, self.events),
                                       daemon=False, name='quota-' + key)
             self.workers.append(worker)
             worker.start()
@@ -774,8 +906,13 @@ class Widget(QWidget):
                 self.show_tooltip(key, period)
                 self.invalidate()
 
-    def closeEvent(self, event):
+    def stop_queries(self):
         self.cancel.set()
+        for ticket in self.pending.values():
+            ticket.set()
+
+    def closeEvent(self, event):
+        self.stop_queries()
         self.pending.clear()
         self.observed.clear()
         self.poll_timer.stop()
@@ -807,7 +944,7 @@ def main():
     try:
         app.exec()
     finally:
-        widget.cancel.set()
+        widget.stop_queries()
         for worker in widget.workers:
             worker.join()
         lock.close()
