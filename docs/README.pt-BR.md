@@ -26,6 +26,7 @@ Depois de fazer login, clique em **↻**. Entrar apenas pelo site ou pelo aplica
 
 ## Como usar o widget
 
+- Em **Configurações → Serviços exibidos**, escolha pelo menos um serviço. O Quota salva sua seleção e ajusta a altura do widget. As atualizações automáticas e manuais ignoram os serviços ocultos.
 - Arraste o nome de um serviço para mover a janela. Clique no alfinete para mantê-la em primeiro plano. Em **Configurações**, ajuste o tamanho e a transparência.
 - Os dados são atualizados a cada cinco minutos. Para atualizar manualmente, clique em **↻** ou pressione **F5**. O intervalo mínimo entre consultas ao mesmo serviço é de 30 segundos. O serviço pode exigir uma espera maior.
 - Um traço (`—`) indica que não há limite específico para aquele período ou que os dados ainda não chegaram. O número em cinza ao lado de `!` é o último valor disponível. Confira o login e a assinatura do serviço.

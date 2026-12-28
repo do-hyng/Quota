@@ -26,6 +26,7 @@ Klicke nach der Anmeldung auf **↻**. Die Anmeldung im Browser oder in der Chat
 
 ## Bedienung
 
+- Wähle unter **Einstellungen → Angezeigte Dienste** mindestens einen Dienst aus. Quota merkt sich deine Auswahl und passt die Höhe des Widgets an. Ausgeblendete Dienste werden weder automatisch noch manuell abgefragt.
 - Ziehe das Fenster am Namen eines Dienstes an die gewünschte Stelle. Mit der Stecknadel bleibt es im Vordergrund. Größe und Transparenz änderst du in den **Einstellungen**.
 - Quota aktualisiert die Werte alle fünf Minuten. Mit **↻** oder **F5** kannst du sie manuell abrufen. Zwischen zwei Anfragen an denselben Dienst liegen mindestens 30 Sekunden. Je nach Dienst kann die Wartezeit länger sein.
 - Ein Strich (`—`) bedeutet, dass für den Zeitraum kein eigenes Limit gilt oder noch keine Daten vorliegen. Die blasse Zahl neben `!` ist der letzte bekannte Wert. Prüfe deine Anmeldung und dein Abo beim betreffenden Dienst.

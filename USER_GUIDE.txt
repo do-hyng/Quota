@@ -56,13 +56,18 @@ still use 70% of that allowance.
    Drag a service name to move the widget. The pin control keeps it on
    top. Open Settings to adjust size and transparency.
 
+   In Settings, use the switches under Services to show. Keep at least
+   one service on.
+   Quota remembers your selection and resizes the widget to fit.
+   Hidden services are skipped during automatic and manual refreshes.
+
    Select the gear, then Language. Choose English (default), Korean,
    Japanese, Simplified Chinese, Traditional Chinese, Spanish, French,
    German, Brazilian Portuguese, or Russian. Changes apply immediately
    and persist after you quit. Hover over the pin or gear for a description
    in your language. Korean adds short labels beside the service names.
 
-   Quota checks all services in parallel at startup and about every five
+   Quota checks selected services in parallel at startup and about every five
    minutes. Failed checks back off for up to five minutes. Press F5
    to refresh manually. Click the close button to quit. Opening Quota.exe
    again while it is running restarts the widget.

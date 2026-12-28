@@ -1,19 +1,74 @@
 """Exercise the real Qt renderer and controls without account requests."""
+from itertools import combinations
 import os
 from pathlib import Path
 import tempfile
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 import qt_widget as module
 
 
+def verify_selection(widget, dialog, app):
+    for size in (1, 2, 3):
+        for selection in combinations(module.SERVICE_KEYS, size):
+            boxes = dialog.service_switches
+            for key in selection:
+                if not boxes[key].isChecked():
+                    boxes[key].click()
+            for key, box in boxes.items():
+                if key not in selection and box.isChecked():
+                    box.click()
+            app.processEvents()
+            assert widget.services == selection
+            assert module.read_local(module.SETTINGS)['services'] == list(selection)
+            for key, box in boxes.items():
+                assert box.isChecked() == (key in selection)
+                assert box.hitButton(box.rect().center())
+                assert box.width() >= box.sizeHint().width()
+                assert box.isEnabled() == (len(selection) > 1 or key not in selection)
+            if size == 1:
+                boxes[selection[0]].click()
+                assert widget.services == selection
+            for percent in (80, 100, 120, 125, 160):
+                widget.apply_size(percent)
+                widget.render_frame()
+                labels = {s for s, *_ in widget.text_regions}
+                assert widget.height() == round((module.HEIGHT - (3 - size) * module.ROW_STEP) * widget.zoom)
+                for key, _, name, _ in module.PROVIDERS:
+                    assert (name in labels) == (key in selection)
+                for row, key in enumerate(selection):
+                    y = module.ROW_TOP + row * module.ROW_STEP + module.ROW_HEIGHT / 2
+                    for column, period in enumerate(('5h', 'weekly')):
+                        x = widget.quota_x(column) + module.QUOTA_WIDTH / 2
+                        assert widget.button_at(x * widget.zoom, y * widget.zoom) == f'quota:{key}:{period}'
+                buttons = []
+                for name, x, y in widget.toolbar_buttons():
+                    rect = widget.tool_rect(x, y)
+                    assert rect.top() >= 0 and rect.bottom() <= widget.layout_height
+                    assert rect.left() >= widget.content_width and rect.right() <= module.WIDTH
+                    assert not any(rect.intersects(other) for other in buttons)
+                    buttons.append(rect)
+                    assert widget.button_at(x * widget.zoom, y * widget.zoom) == name
+
+
 def verify_languages(widget, app):
     widget.settings_dialog = dialog = module.AppearanceDialog(widget)
     box = dialog.language_box
+    dialog.setWindowOpacity(0)
+    dialog.show()
+    app.processEvents()
+    switch = dialog.service_switches['claude']
+    QTest.mouseClick(switch, Qt.MouseButton.LeftButton, pos=QPoint(switch.width() - 15, switch.height() // 2))
+    QTest.qWait(175)
+    assert switch.position == 0 and 'claude' not in widget.services
+    QTest.keyClick(switch, Qt.Key.Key_Space)
+    QTest.qWait(175)
+    assert switch.position == 1 and widget.services == module.SERVICE_KEYS
     assert widget.language == 'en' and box.count() == 10
     assert [box.itemData(i) for i in range(box.count())] == list(module.LANGUAGES)
     toolbars = {}
@@ -22,6 +77,7 @@ def verify_languages(widget, app):
         app.processEvents()
         assert widget.language == code and box.currentText() == strings.name
         assert all(label.text() == getattr(strings, key) for key, label in dialog.translated.items())
+        verify_selection(widget, dialog, app)
         assert widget.tooltip_text('codex', '5h') == strings.waiting
         for result in widget.results.values():
             result.windows = {'5h': module.WindowQuota(99.7), 'weekly': module.WindowQuota(.4)}
@@ -175,7 +231,7 @@ def verify():
         restored = module.Widget(start_timers=False)
         assert restored.zoom == 1 and restored.opacity == .93 and restored.topmost == widget.topmost
         restored.close()
-        print('PASS: 10 languages, 80/100/120/125/160% rendering, opaque non-overlapping tooltips at screen edges, pin and persistent settings.')
+        print('PASS: 10 languages, 7 service selections, 80/100/120/125/160% rendering, opaque non-overlapping tooltips at screen edges, pin and persistent settings.')
     finally:
         widget.close()
         app.processEvents()

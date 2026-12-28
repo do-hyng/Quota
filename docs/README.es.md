@@ -26,6 +26,7 @@ Una vez iniciada la sesión, pulsa **↻**. Si solo has iniciado sesión en la w
 
 ## Cómo usar el widget
 
+- En **Configuración → Servicios visibles**, elige al menos un servicio. Quota recuerda tu selección y ajusta la altura del widget. Las actualizaciones automáticas y manuales omiten los servicios ocultos.
 - Arrastra el nombre de un servicio para mover la ventana. Pulsa la chincheta para mantenerla en primer plano. En **Configuración** puedes cambiar el tamaño y la transparencia.
 - Los datos se actualizan cada cinco minutos. Para actualizarlos a mano, pulsa **↻** o **F5**. Entre dos consultas al mismo servicio deben pasar al menos 30 segundos. El servicio puede exigir una espera mayor.
 - Un guion (`—`) indica que no hay un límite específico para ese período o que aún no hay datos. La cifra atenuada junto a `!` es el último valor conocido. Comprueba la sesión y la suscripción del servicio.
